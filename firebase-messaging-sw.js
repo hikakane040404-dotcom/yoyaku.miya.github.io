@@ -41,19 +41,20 @@ self.addEventListener('notificationclick', (event) => {
     console.log('[SW] Notification click received.');
     event.notification.close();
 
-    // 通知をクリックしたらアプリの画面を開く（または戻る）
+    // 通知をクリックしたらアプリの画面を開く（GitHub Pagesサブパスにも対応）
+    const targetUrl = (self.registration && self.registration.scope) ? self.registration.scope : '/';
     event.waitUntil(
         clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
             // すでに開いているタブがあればそこにフォーカス
             for (let i = 0; i < windowClients.length; i++) {
                 const client = windowClients[i];
-                if (client.url === '/' && 'focus' in client) {
+                if (client.url.startsWith(targetUrl) && 'focus' in client) {
                     return client.focus();
                 }
             }
             // なければ新しく開く
             if (clients.openWindow) {
-                return clients.openWindow('/');
+                return clients.openWindow(targetUrl);
             }
         })
     );

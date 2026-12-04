@@ -739,6 +739,176 @@ body.admin-mode .calendar-cell:hover:not(.header-cell):not(.empty-cell) {
     color: #a0aec0;
 }
 
+/* 管理者モード時の過去日可視化 */
+.admin-mode .calendar-cell.past-date {
+    cursor: pointer;
+    background-color: #f8fafc;
+    color: #718096;
+}
+
+.admin-mode .calendar-cell.past-date:hover {
+    background-color: #edf2f7;
+}
+
+.past-usage-badge {
+    font-size: 0.72rem;
+    font-weight: 600;
+    border-radius: 4px;
+    padding: 2px 4px;
+    margin-top: 3px;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.past-usage-badge.used {
+    color: #2c5282;
+    background-color: #e6f0fa;
+    border: 1px solid #bee3f8;
+}
+
+.past-usage-badge.unused {
+    color: #718096;
+    background-color: #edf2f7;
+    border: 1px solid #e2e8f0;
+}
+
+.past-usage-badge.ratio {
+    color: #276749;
+    background-color: #ebfbee;
+    border: 1px solid #c6f6d5;
+}
+
+/* 利用サマリー・統計モーダル */
+.summary-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 1.25rem;
+}
+
+.summary-kpi-card {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 0.85rem 1rem;
+    text-align: center;
+}
+
+.summary-kpi-card .kpi-label {
+    font-size: 0.78rem;
+    color: #718096;
+    margin-bottom: 0.25rem;
+}
+
+.summary-kpi-card .kpi-value {
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: var(--color-primary);
+}
+
+.summary-kpi-card .kpi-sub {
+    font-size: 0.72rem;
+    color: #a0aec0;
+    margin-top: 0.15rem;
+}
+
+.summary-section-title {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: #2d3748;
+    margin: 1.1rem 0 0.6rem;
+    padding-left: 0.5rem;
+    border-left: 4px solid var(--color-primary);
+}
+
+.summary-table-wrap {
+    overflow-x: auto;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+}
+
+.summary-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+}
+
+.summary-table th {
+    background: #edf2f7;
+    color: #2d3748;
+    font-weight: 700;
+    padding: 0.6rem 0.75rem;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.summary-table td {
+    padding: 0.55rem 0.75rem;
+    border-top: 1px solid #edf2f7;
+    color: #4a5568;
+    white-space: nowrap;
+}
+
+.summary-table tr.clickable-month-row {
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+
+.summary-table tr.clickable-month-row:hover {
+    background-color: #ebf8ff;
+}
+
+.utilization-bar {
+    width: 80px;
+    height: 8px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    overflow: hidden;
+    display: inline-block;
+    vertical-align: middle;
+    margin-left: 6px;
+}
+
+.utilization-bar-fill {
+    height: 100%;
+    background: #3182ce;
+    border-radius: 999px;
+    transition: width 0.3s ease;
+}
+
+.summary-breakdown-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.85rem;
+    margin-top: 0.5rem;
+}
+
+.summary-breakdown-card {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 0.85rem;
+}
+
+.summary-breakdown-card h5 {
+    margin: 0 0 0.6rem;
+    font-size: 0.85rem;
+    color: #2c5282;
+    border-bottom: 1px solid #edf2f7;
+    padding-bottom: 0.35rem;
+}
+
+.breakdown-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.82rem;
+    padding: 0.25rem 0;
+    color: #4a5568;
+}
+
 .availability-indicator {
     display: flex;
     gap: 4px;
@@ -1196,6 +1366,55 @@ body.admin-mode .calendar-cell:hover:not(.header-cell):not(.empty-cell) {
         text-overflow: ellipsis;
     }
 
+    .past-usage-badge {
+        font-size: 0.52rem !important;
+        padding: 1px 2px !important;
+        max-width: 100%;
+        display: block;
+    }
+
+    /* 利用サマリーモーダル スマホ最適化 */
+    #usageSummaryModal .modal-content {
+        width: 96% !important;
+        max-height: 90vh !important;
+        padding: 1rem !important;
+    }
+
+    .summary-kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 0.5rem;
+    }
+
+    .summary-kpi-card {
+        padding: 0.65rem 0.5rem;
+    }
+
+    .summary-kpi-card .kpi-value {
+        font-size: 1.15rem;
+    }
+
+    .summary-table-wrap {
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .summary-table {
+        font-size: 0.76rem;
+    }
+
+    .summary-table th,
+    .summary-table td {
+        padding: 0.45rem 0.45rem;
+    }
+
+    .utilization-bar {
+        width: 44px;
+        margin-left: 4px;
+    }
+
+    .summary-breakdown-grid {
+        grid-template-columns: 1fr;
+    }
+
     /* Mobile "Today" highlight - replace ribbon with simple bold text/bg */
     .calendar-cell.is-today {
         border: 2px solid var(--color-accent) !important;
@@ -1413,4 +1632,311 @@ body.admin-mode .calendar-cell:hover:not(.header-cell):not(.empty-cell) {
     color: white !important;
     text-decoration: underline !important;
     opacity: 1 !important;
+}
+
+/* ==========================================
+   予約枠設定UI刷新（時限チップ・テンプレート・まとめ保存）
+   ========================================== */
+.admin-slots-container {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.daily-batch-row {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.compact-select {
+    padding: 0.42rem 0.55rem;
+    border-radius: 6px;
+    border: 1px solid #cbd5e0;
+    font-size: 0.85rem;
+    background: #fff;
+    flex: 1;
+    min-width: 110px;
+}
+
+.compact-apply-btn {
+    background: var(--color-primary);
+    color: #fff;
+    border: none;
+    padding: 0.45rem 0.95rem;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.compact-apply-btn:hover {
+    opacity: 0.92;
+}
+
+.slot-tools-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.75rem;
+    background: #f7fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+}
+
+.slot-tools-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    align-items: center;
+}
+
+.slot-tool-btn {
+    padding: 0.35rem 0.7rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    border-radius: 6px;
+    border: 1px solid #cbd5e0;
+    background: #fff;
+    color: #2d3748;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+}
+
+.slot-tool-btn:hover {
+    background: #edf2f7;
+    border-color: #a0aec0;
+}
+
+.slot-tool-btn.accent {
+    background: #ebf8ff;
+    color: #2b6cb0;
+    border-color: #90cdf4;
+}
+
+.slot-tool-btn.accent:hover {
+    background: #bee3f8;
+}
+
+.slot-tool-btn.danger {
+    background: #fff5f5;
+    color: #c53030;
+    border-color: #feb2b2;
+}
+
+.slot-tool-btn.danger:hover {
+    background: #fed7d7;
+}
+
+.period-slot-card {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.period-slot-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0.5rem 0.75rem;
+    background: #edf2f7;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.period-slot-title {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--color-primary);
+}
+
+.period-slot-time {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: #718096;
+}
+
+.period-count-pill {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #fff;
+    color: #4a5568;
+    border: 1px solid #cbd5e0;
+}
+
+.period-count-pill.has-open {
+    background: #ebf8ff;
+    color: #2b6cb0;
+    border-color: #90cdf4;
+}
+
+.period-quick-actions {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+
+.period-quick-btn {
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 5px;
+    border: 1px solid #cbd5e0;
+    background: #fff;
+    color: #2d3748;
+    cursor: pointer;
+    transition: all 0.12s ease;
+}
+
+.period-quick-btn:hover {
+    background: #e2e8f0;
+}
+
+.period-quick-btn.interval {
+    background: #ebf8ff;
+    color: #2b6cb0;
+    border-color: #90cdf4;
+}
+
+.period-quick-btn.interval:hover {
+    background: #bee3f8;
+}
+
+.period-chips-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+    padding: 0.65rem;
+}
+
+.slot-chip {
+    position: relative;
+    padding: 0.45rem 0.25rem;
+    border-radius: 7px;
+    border: 1px solid #cbd5e0;
+    background: #fff;
+    color: #4a5568;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.12s ease;
+    user-select: none;
+}
+
+.slot-chip:hover:not(:disabled) {
+    border-color: #3182ce;
+    background: #f0f9ff;
+}
+
+.slot-chip.active {
+    background: var(--color-primary);
+    color: #fff;
+    border-color: var(--color-primary);
+    box-shadow: 0 1px 3px rgba(26, 54, 93, 0.22);
+}
+
+.slot-chip.has-booking {
+    border-color: #dd6b20;
+    box-shadow: inset 0 0 0 1px #ed8936;
+}
+
+.slot-chip .chip-lock {
+    font-size: 0.65rem;
+    margin-left: 2px;
+    color: #dd6b20;
+}
+
+.slot-chip.active .chip-lock {
+    color: #fbd38d;
+}
+
+.slot-chip:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.admin-slots-save-bar {
+    position: sticky;
+    bottom: -1px;
+    margin-top: 1rem;
+    padding: 0.7rem 0.9rem;
+    background: #fefcbf;
+    border: 1px solid #ecc94b;
+    border-radius: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.08);
+    z-index: 20;
+}
+
+.slot-bar-btn {
+    padding: 0.45rem 0.95rem;
+    border-radius: 6px;
+    font-size: 0.84rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: none;
+}
+
+.slot-bar-btn.primary {
+    background: #2b6cb0;
+    color: #fff;
+}
+
+.slot-bar-btn.primary:hover {
+    background: #2c5282;
+}
+
+.slot-bar-btn.secondary {
+    background: #fff;
+    color: #4a5568;
+    border: 1px solid #cbd5e0;
+}
+
+@media (max-width: 768px) {
+    .period-chips-grid {
+        grid-template-columns: repeat(4, 1fr);
+        gap: 5px;
+        padding: 0.5rem;
+    }
+
+    .slot-chip {
+        font-size: 0.76rem;
+        padding: 0.4rem 0.15rem;
+    }
+
+    .period-slot-header {
+        padding: 0.45rem 0.6rem;
+    }
+
+    .admin-slots-save-bar {
+        flex-direction: column;
+        align-items: stretch;
+        text-align: center;
+    }
+
+    .admin-slots-save-bar > div:last-child {
+        justify-content: stretch;
+    }
+
+    .slot-bar-btn {
+        flex: 1;
+    }
 }

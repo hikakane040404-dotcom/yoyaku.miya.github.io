@@ -166,6 +166,10 @@ document.addEventListener('DOMContentLoaded', () => {
             // Notification Settings Modal
             const notifModal = document.getElementById('notificationSettingsModal');
             if (notifModal) notifModal.classList.remove('show');
+
+            // Usage Summary Modal
+            const summaryModal = document.getElementById('usageSummaryModal');
+            if (summaryModal) summaryModal.classList.remove('show');
         });
     });
 
@@ -187,6 +191,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.target === myPageModal) myPageModal.classList.remove('show');
         const notifModal = document.getElementById('notificationSettingsModal');
         if (e.target === notifModal) notifModal.classList.remove('show');
+        const summaryModal = document.getElementById('usageSummaryModal');
+        if (e.target === summaryModal) summaryModal.classList.remove('show');
     });
 
     // Local Storage Helpers
@@ -196,8 +202,36 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // --- Synchronization & Storage Helpers ---
 
-    // GAS Web App URL
-    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbwRGv_X62H4NIMDvW_GLW9Efi7RGFbRm-DRqwrIcoZojmkxoChSaghR5Ma4D9CrC47aJQ/exec';
+    // 環境設定（本番反映時は MODE を 'production' に変更するだけで切り替え可能）
+    const ENV_CONFIG = {
+        MODE: 'production', // 'test' | 'production'
+        URLS: {
+            test: 'https://script.google.com/macros/s/AKfycbxqKLR4wzO4RHEct7GOJkX0EpY-r3ow71HPpPdLcqVDDHQ9l2d-PyEsOSszYztcyZvn/exec',
+            production: 'https://script.google.com/macros/s/AKfycbwRGv_X62H4NIMDvW_GLW9Efi7RGFbRm-DRqwrIcoZojmkxoChSaghR5Ma4D9CrC47aJQ/exec'
+        }
+    };
+    const GAS_API_URL = ENV_CONFIG.URLS[ENV_CONFIG.MODE];
+    window.MIYAMOTO_GAS_API_URL = GAS_API_URL;
+
+    // テスト環境接続中は画面上部にバナーを自動表示（本番との取り違え防止）
+    if (ENV_CONFIG.MODE === 'test') {
+        const testBanner = document.createElement('div');
+        testBanner.id = 'testEnvBanner';
+        testBanner.style.cssText = 'background:#ecc94b; color:#744210; text-align:center; padding:6px 12px; font-size:0.85rem; font-weight:bold; position:sticky; top:0; z-index:9999; box-shadow:0 2px 4px rgba(0,0,0,0.1);';
+        testBanner.innerHTML = '🧪 テスト環境モード（テスト用スプレッドシート接続中 — 本番データには影響しません）';
+        document.body.insertBefore(testBanner, document.body.firstChild);
+    }
+
+    // XSS対策ヘルパー
+    const escapeHtml = (str) => {
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    };
 
     // Display Connection Info
     const serverIdDisplay = document.getElementById('connectedServerId');
@@ -217,39 +251,58 @@ document.addEventListener('DOMContentLoaded', () => {
         toast.className = 'toast';
     };
 
-    // Save to GAS
-    // Save to GAS
-    const pushDataToGas = async (key, data) => {
+    // 汎用 GAS POST アクションヘルパー
+    const postActionToGas = async (payload, timeoutMs = 30000) => {
+        const controller = new AbortController();
+        const timerId = setTimeout(() => controller.abort(), timeoutMs);
         try {
-            // Simply stringify if it's an object, otherwise use as is
-            const payload = (typeof data === 'object') ? JSON.stringify(data) : data;
-
-            console.log(`Syncing ${key}...`);
-
-            const res = await fetch(GAS_API_URL, {
+            const url = `${GAS_API_URL}${GAS_API_URL.includes('?') ? '&' : '?'}cb=${Date.now()}`;
+            const res = await fetch(url, {
                 method: 'POST',
-                redirect: 'follow', // Make sure fetch follows redirects
+                redirect: 'follow',
+                signal: controller.signal,
                 headers: { 'Content-Type': 'text/plain' },
-                body: JSON.stringify({ action: 'saveData', key: key, data: payload })
+                body: JSON.stringify(payload)
             });
-
+            clearTimeout(timerId);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const result = await res.json();
-
-            if (result && result.success) {
-                if (syncDataBtn) syncDataBtn.classList.remove('sync-error');
+            if (result && result.success && syncDataBtn) {
+                syncDataBtn.classList.remove('sync-error');
             }
+            return result;
         } catch (err) {
-            console.error('GAS Save failed:', err);
+            clearTimeout(timerId);
+            console.error(`GAS Action (${payload.action}) failed:`, err);
             if (syncDataBtn) syncDataBtn.classList.add('sync-error');
+            throw err;
         }
     };
 
-    // Helper: Fetch specific data key from GAS (for safe updates)
+    // Save to GAS (legacy full key overwrite - used for archive/force-push)
+    const pushDataToGas = async (key, data) => {
+        try {
+            const payload = (typeof data === 'object') ? JSON.stringify(data) : data;
+            console.log(`Syncing ${key}...`);
+            const result = await postActionToGas({ action: 'saveData', key: key, data: payload });
+            return result;
+        } catch (err) {
+            console.error('GAS Save failed:', err);
+            return { success: false, error: err.message };
+        }
+    };
+
+    // Helper: Fetch specific data key from GAS (二重JSON文字列化にも対応)
     const fetchFromGas = async (key) => {
         try {
-            const url = `${GAS_API_URL}?key=${key}`;
-            const response = await fetch(url);
-            const data = await response.json();
+            const url = `${GAS_API_URL}?key=${encodeURIComponent(key)}&cb=${Date.now()}`;
+            const response = await fetch(url, { cache: 'no-store' });
+            let data = await response.json();
+            for (let i = 0; i < 2; i++) {
+                if (typeof data === 'string') {
+                    try { data = JSON.parse(data); } catch (e) { break; }
+                }
+            }
             return data;
         } catch (err) {
             console.error(`Fetch ${key} failed:`, err);
@@ -257,9 +310,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
-    // Fetch all data from GAS on load
-    const syncDataWithGas = async (isSilent = false) => {
-        if (!isSilent) showSyncing();
+    // Fetch all data from GAS on load (タイムアウト30秒 ＋ 1回自動リトライ ＋ 成否boolean返却)
+    const syncDataWithGas = async (isSilent = false, retryCount = 0) => {
+        if (!isSilent) showSyncing(retryCount > 0 ? '再接続中...' : '最新データを同期中...');
         if (syncDataBtn) {
             syncDataBtn.classList.remove('sync-error');
             syncDataBtn.classList.add('syncing');
@@ -267,7 +320,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
             const controller = new AbortController();
-            const id = setTimeout(() => controller.abort(), 10000);
+            const id = setTimeout(() => controller.abort(), 30000);
 
             const urlWithCacheBuster = `${GAS_API_URL}${GAS_API_URL.includes('?') ? '&' : '?'}key=&cb=${Date.now()}`;
 
@@ -282,19 +335,17 @@ document.addEventListener('DOMContentLoaded', () => {
             let remoteRaw = await response.json();
             let remoteData = remoteRaw;
 
-            // Handle double stringification from GAS if necessary
             if (typeof remoteRaw === 'string') {
                 try { remoteData = JSON.parse(remoteRaw); } catch (e) { }
             }
 
-            if (remoteData && typeof remoteData === 'object') {
+            if (remoteData && typeof remoteData === 'object' && !remoteData.error) {
                 console.log('✅ GAS Sync Success. Received:', Object.keys(remoteData));
 
                 const processAndStore = (localKey, remoteKey) => {
                     let val = remoteData[remoteKey];
                     if (val === undefined || val === null) return;
 
-                    // Deep Parse
                     let parsed = val;
                     for (let i = 0; i < 3; i++) {
                         if (typeof parsed === 'string' && parsed !== "") {
@@ -309,86 +360,67 @@ document.addEventListener('DOMContentLoaded', () => {
                         } else { break; }
                     }
 
-                    // Normalize date keys for reservations and open_slots to avoid mismatch
+                    // 日付キー正規化（タイムゾーンズレしないよう YYYY-MM-DD はそのまま採用）
                     if (remoteKey === 'reservations' || remoteKey === 'open_slots') {
                         const normalized = {};
                         Object.keys(parsed).forEach(key => {
-                            const d = new Date(key);
-                            if (!isNaN(d.getTime())) {
-                                const y = d.getFullYear();
-                                const m = ('0' + (d.getMonth() + 1)).slice(-2);
-                                const dia = ('0' + d.getDate()).slice(-2);
-                                normalized[`${y}-${m}-${dia}`] = parsed[key];
+                            if (/^\d{4}-\d{2}-\d{2}$/.test(key)) {
+                                normalized[key] = parsed[key];
+                            } else {
+                                const d = new Date(key);
+                                if (!isNaN(d.getTime())) {
+                                    const y = d.getFullYear();
+                                    const m = ('0' + (d.getMonth() + 1)).slice(-2);
+                                    const dia = ('0' + d.getDate()).slice(-2);
+                                    normalized[`${y}-${m}-${dia}`] = parsed[key];
+                                }
                             }
                         });
                         parsed = normalized;
                     }
 
-                    // Special Merge for Users & Owners to preserve local passwords if remote is missing them
-                    if (remoteKey === 'users' || remoteKey === 'owners') {
-                        const localStr = localStorage.getItem(localKey);
-                        let localList = [];
-                        try { localList = JSON.parse(localStr) || []; } catch (e) { }
-
-                        if (Array.isArray(parsed) && Array.isArray(localList)) {
-                            const localMap = {};
-                            localList.forEach(item => {
-                                const k = (remoteKey === 'users') ? item.studentId : (item.email || item.name);
-                                if (k) localMap[k] = item;
-                            });
-
-                            parsed = parsed.map(remoteItem => {
-                                const k = (remoteKey === 'users') ? remoteItem.studentId : (remoteItem.email || remoteItem.name);
-                                const localItem = localMap[k];
-                                if (localItem) {
-                                    if (!remoteItem.password && localItem.password) remoteItem.password = localItem.password;
-                                    if (remoteItem.notify === undefined && localItem.notify !== undefined) remoteItem.notify = localItem.notify;
-                                }
-                                return remoteItem;
-                            });
-                        }
-                    }
-
                     localStorage.setItem(localKey, JSON.stringify(parsed));
                 };
 
-                // Explicitly map keys
                 processAndStore('miyamoto_reservations', 'reservations');
                 processAndStore('miyamoto_open_slots', 'open_slots');
                 processAndStore('miyamoto_users', 'users');
                 processAndStore('miyamoto_owners', 'owners');
                 processAndStore('miyamoto_date_config', 'date_config');
-                processAndStore('miyamoto_admin_password', 'admin_password');
 
-                // Summary for User Debugging
                 const resCount = Object.keys(JSON.parse(localStorage.getItem('miyamoto_reservations') || '{}')).length;
                 const slotCount = Object.keys(JSON.parse(localStorage.getItem('miyamoto_open_slots') || '{}')).length;
                 const userCount = JSON.parse(localStorage.getItem('miyamoto_users') || '[]').length;
                 console.log(`Sync Summary: ResDays=${resCount}, SlotDays=${slotCount}, Users=${userCount}`);
 
-                // Only show toast if manual sync (not silent) or if explicit feedback needed
-                if (!isSilent) {
-                    showToast(`同期完了: 予約${resCount}日分, 設定${slotCount}日分, ユーザー${userCount}人`);
-                }
-
-                // Re-render UI after sync
                 renderCalendar(currentDate);
                 renderDashboard();
                 if (ownerManagementModal && ownerManagementModal.classList.contains('show')) {
                     renderOwnerList();
                 }
+
+                if (syncDataBtn) syncDataBtn.classList.remove('syncing');
+                if (!isSilent) {
+                    showToast(`同期完了: 予約${resCount}日分, 枠設定${slotCount}日分`);
+                }
+                return true;
             } else {
-                console.warn('GAS Response was empty or invalid:', remoteRaw);
+                throw new Error(remoteData?.error || 'Invalid GAS response');
             }
-            if (syncDataBtn) syncDataBtn.classList.remove('syncing');
-            if (!isSilent) hideSyncing();
         } catch (err) {
-            console.error('Initial sync failed:', err);
+            console.error('GAS sync failed:', err);
+            if (retryCount < 1) {
+                console.log('Retrying GAS sync once...');
+                return await syncDataWithGas(isSilent, retryCount + 1);
+            }
             if (syncDataBtn) {
                 syncDataBtn.classList.remove('syncing');
                 syncDataBtn.classList.add('sync-error');
             }
-            if (!isSilent) hideSyncing();
+            if (!isSilent) {
+                showToast('サーバーとの同期に失敗しました。時間をおいて「最新に更新」を押してください。');
+            }
+            return false;
         }
     };
 
@@ -802,58 +834,51 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
-    // Cancel Reservation (User initiated)
-    const cancelReservation = (dateStr, timestamp) => {
+    // Cancel Reservation (サーバー側トランザクションで安全に削除・メール送信・2重POST解消)
+    const cancelReservation = async (dateStr, timestamp) => {
         const reservations = getReservations();
-        if (reservations[dateStr]) {
-            const initialLength = reservations[dateStr].length;
+        const dayRes = reservations[dateStr] || [];
+        const resToDelete = dayRes.find(r => {
+            const key = r.timestamp || (r.timeSlot + r.name);
+            return key === timestamp;
+        });
 
-            const resToDelete = reservations[dateStr].find(r => {
-                const key = r.timestamp || (r.timeSlot + r.name);
-                return key === timestamp;
+        let notification = null;
+        if (resToDelete && resToDelete.email) {
+            const owners = getOwners();
+            const ownerEmails = owners.filter(o => o.notify && o.email).map(o => o.email).join(',');
+            notification = {
+                to: resToDelete.email,
+                cc: ownerEmails,
+                subject: `【宮本研】予約キャンセルの完了 (${dateStr})`,
+                body: `${resToDelete.name} 様\n\n以下の予約が取り消されました。\n\n日時: ${dateStr} ${resToDelete.timeSlot}\n内容: ${resToDelete.type === 'research' ? '研究相談' : (resToDelete.type === 'report' ? '進捗報告' : 'その他')}\n\nまたのご利用をお待ちしております。`
+            };
+        }
+
+        showSyncing('予約を取り消し中...');
+        try {
+            const result = await postActionToGas({
+                action: 'cancelReservation',
+                date: dateStr,
+                timestamp: timestamp,
+                timeSlot: resToDelete ? resToDelete.timeSlot : '',
+                name: resToDelete ? resToDelete.name : '',
+                notification: notification
             });
 
-            reservations[dateStr] = reservations[dateStr].filter(r => {
-                const key = r.timestamp || (r.timeSlot + r.name);
-                return key !== timestamp;
-            });
-
-            if (reservations[dateStr].length !== initialLength) {
-                if (reservations[dateStr].length === 0) {
-                    delete reservations[dateStr];
+            if (result && result.success) {
+                if (result.updatedReservations) {
+                    localStorage.setItem('miyamoto_reservations', JSON.stringify(result.updatedReservations));
                 }
-                localStorage.setItem('miyamoto_reservations', JSON.stringify(reservations));
-                pushDataToGas('reservations', reservations);
-                renderDashboard();
-                renderCalendar(currentDate);
-
-                // Send Cancellation Email
-                if (resToDelete && resToDelete.email) {
-                    const owners = getOwners();
-                    const ownerEmails = owners.filter(o => o.notify && o.email).map(o => o.email).join(',');
-
-                    const emailPayload = {
-                        action: 'send_email',
-                        to: resToDelete.email,
-                        cc: ownerEmails,
-                        subject: `【宮本研】予約キャンセルの完了 (${dateStr})`,
-                        body: `${resToDelete.name} 様\n\n以下の予約が取り消されました。\n\n日時: ${dateStr} ${resToDelete.timeSlot}\n内容: ${resToDelete.type === 'research' ? '研究相談' : (resToDelete.type === 'report' ? '進捗報告' : 'その他')}\n\nまたのご利用をお待ちしております。`
-                    };
-
-                    // Use standard fetch to send email action
-                    fetch(GAS_API_URL, {
-                        method: 'POST',
-                        mode: 'no-cors',
-                        headers: { 'Content-Type': 'text/plain' },
-                        body: JSON.stringify(emailPayload)
-                    }).then(() => console.log('Cancellation email sent')).catch(e => console.error('Email failed', e));
-                }
-
-                pushDataToGas('reservations', reservations);
                 renderDashboard();
                 renderCalendar(currentDate);
                 showToast('予約を取り消しました');
+            } else {
+                alert('予約の取り消しに失敗しました: ' + (result?.error || '不明なエラー'));
+                await syncDataWithGas(true);
             }
+        } catch (err) {
+            alert('サーバー通信エラーのため予約を取り消せませんでした。');
         }
     };
 
@@ -892,7 +917,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (r.attendees > 1 && r.additionalAttendees && r.additionalAttendees.length > 0) {
             attendeesHtml += '<div style="margin-top:0.5rem; padding-top:0.5rem; border-top:1px dashed #e2e8f0;">';
             r.additionalAttendees.forEach((a, index) => {
-                attendeesHtml += `<div style="margin-bottom:0.2rem;"><strong>参加者 ${index + 2}:</strong> ${a.name} (${a.id})</div>`;
+                attendeesHtml += `<div style="margin-bottom:0.2rem;"><strong>参加者 ${index + 2}:</strong> ${escapeHtml(a.name)} (${escapeHtml(a.id)})</div>`;
             });
             attendeesHtml += '</div>';
         }
@@ -901,16 +926,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const dateDisplay = `${dateObj.getMonth() + 1}/${dateObj.getDate()}`;
 
         reservationDetailsBody.innerHTML = `
-            <div style="margin-bottom:0.5rem;"><strong>日時:</strong> ${dateDisplay} ${r.timeSlot}</div>
-            <div style="margin-bottom:0.5rem;"><strong>氏名:</strong> ${r.name}</div>
-            <div style="margin-bottom:0.5rem;"><strong>学籍番号:</strong> ${r.studentId}</div>
-            <div style="margin-bottom:0.5rem;"><strong>開催形式:</strong> ${transFormat(r.format)}</div>
-            <div style="margin-bottom:0.5rem;"><strong>面談内容:</strong> ${transType(r.type)}</div>
-            <div style="margin-bottom:0.5rem;"><strong>公開設定:</strong> ${transPrivacy(r.privacyType)}</div>
+            <div style="margin-bottom:0.5rem;"><strong>日時:</strong> ${escapeHtml(dateDisplay)} ${escapeHtml(r.timeSlot)}</div>
+            <div style="margin-bottom:0.5rem;"><strong>氏名:</strong> ${escapeHtml(r.name)}</div>
+            <div style="margin-bottom:0.5rem;"><strong>学籍番号:</strong> ${escapeHtml(r.studentId)}</div>
+            <div style="margin-bottom:0.5rem;"><strong>開催形式:</strong> ${escapeHtml(transFormat(r.format))}</div>
+            <div style="margin-bottom:0.5rem;"><strong>面談内容:</strong> ${escapeHtml(transType(r.type))}</div>
+            <div style="margin-bottom:0.5rem;"><strong>公開設定:</strong> ${escapeHtml(transPrivacy(r.privacyType))}</div>
             ${attendeesHtml}
             <div style="margin-top:1rem; padding:0.5rem; background:#f7fafc; border-radius:4px;">
                 <strong>備考/相談内容:</strong><br>
-                <div style="white-space:pre-wrap;">${r.remarks || 'なし'}</div>
+                <div style="white-space:pre-wrap;">${escapeHtml(r.remarks) || 'なし'}</div>
             </div>
         `;
 
@@ -920,9 +945,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (currentUserAccount.status === 'faculty' || currentUserAccount.status === 'admin') showContact = true;
             if (currentUserAccount.studentId === r.studentId) showContact = true;
         }
+        if (typeof isAdminMode !== 'undefined' && isAdminMode) showContact = true;
 
         if (showContact && r.email) {
-            reservationDetailsBody.innerHTML += `<div style="margin-top:0.5rem; color:#718096; font-size:0.9rem;"><strong>連絡先:</strong> ${r.email}</div>`;
+            reservationDetailsBody.innerHTML += `<div style="margin-top:0.5rem; color:#718096; font-size:0.9rem;"><strong>連絡先:</strong> ${escapeHtml(r.email)}</div>`;
         }
 
         // --- Memo Functionality ---
@@ -968,55 +994,56 @@ document.addEventListener('DOMContentLoaded', () => {
             memoSection.innerHTML = memoHtml;
             reservationDetailsBody.appendChild(memoSection);
 
-            // Memo Logic
+            // Memo Logic (サーバー側 updateMemo アクションで全スロット一括更新)
             setTimeout(() => {
                 const saveBtn = document.getElementById('saveMemoBtn');
                 if (saveBtn) {
-                    saveBtn.addEventListener('click', () => {
+                    saveBtn.addEventListener('click', async () => {
                         const studentNoteEl = document.getElementById('memoStudent');
                         const sharedNoteEl = document.getElementById('memoShared');
                         const facultyNoteEl = document.getElementById('memoFaculty');
 
-                        const studentNote = studentNoteEl ? studentNoteEl.value : null;
-                        const sharedNote = sharedNoteEl ? sharedNoteEl.value : null;
-                        const facultyNote = facultyNoteEl ? facultyNoteEl.value : null;
+                        const studentNote = isOwnerForMemo && studentNoteEl ? studentNoteEl.value : undefined;
+                        const sharedNote = isAdminForMemo && sharedNoteEl ? sharedNoteEl.value : undefined;
+                        const facultyNote = isAdminForMemo && facultyNoteEl ? facultyNoteEl.value : undefined;
 
-                        const reservations = getReservations();
-                        const dayRes = reservations[dateStr];
-                        if (dayRes) {
-                            const target = dayRes.find(x => x.timestamp === r.timestamp);
-                            if (target) {
-                                let changed = false;
-                                if (isOwnerForMemo && studentNote !== null && target.noteStudent !== studentNote) {
-                                    target.noteStudent = studentNote;
-                                    r.noteStudent = studentNote;
-                                    changed = true;
-                                }
-                                if (isAdminForMemo && sharedNote !== null && target.noteShared !== sharedNote) {
-                                    target.noteShared = sharedNote;
-                                    r.noteShared = sharedNote;
-                                    changed = true;
-                                }
-                                if (isAdminForMemo && facultyNote !== null && target.noteFaculty !== facultyNote) {
-                                    target.noteFaculty = facultyNote;
-                                    r.noteFaculty = facultyNote;
-                                    changed = true;
-                                }
+                        const payload = {
+                            action: 'updateMemo',
+                            date: dateStr,
+                            timestamp: r.timestamp || (r.timeSlot + r.name)
+                        };
+                        if (studentNote !== undefined) payload.noteStudent = studentNote;
+                        if (sharedNote !== undefined) payload.noteShared = sharedNote;
+                        if (facultyNote !== undefined) payload.noteFaculty = facultyNote;
 
-                                if (changed) {
-                                    localStorage.setItem('miyamoto_reservations', JSON.stringify(reservations));
-                                    pushDataToGas('reservations', reservations);
-                                    showToast('メモ・内容を保存しました');
-                                    saveBtn.textContent = '保存済み';
-                                    saveBtn.style.background = '#48bb78';
-                                    setTimeout(() => {
-                                        saveBtn.textContent = '内容を保存';
-                                        saveBtn.style.background = '#2b6cb0';
-                                    }, 2000);
-                                } else {
-                                    showToast('変更はありません');
+                        saveBtn.disabled = true;
+                        saveBtn.textContent = '保存中...';
+                        try {
+                            const result = await postActionToGas(payload);
+                            if (result && result.success) {
+                                if (result.updatedReservations) {
+                                    localStorage.setItem('miyamoto_reservations', JSON.stringify(result.updatedReservations));
                                 }
+                                if (studentNote !== undefined) r.noteStudent = studentNote;
+                                if (sharedNote !== undefined) r.noteShared = sharedNote;
+                                if (facultyNote !== undefined) r.noteFaculty = facultyNote;
+
+                                showToast('メモ・内容を保存しました');
+                                saveBtn.textContent = '保存済み';
+                                saveBtn.style.background = '#48bb78';
+                                setTimeout(() => {
+                                    saveBtn.textContent = '内容を保存';
+                                    saveBtn.style.background = '#2b6cb0';
+                                }, 2000);
+                            } else {
+                                alert('メモの保存に失敗しました: ' + (result?.error || '不明なエラー'));
+                                saveBtn.textContent = '内容を保存';
                             }
+                        } catch (err) {
+                            alert('通信エラーのためメモを保存できませんでした。');
+                            saveBtn.textContent = '内容を保存';
+                        } finally {
+                            saveBtn.disabled = false;
                         }
                     });
                 }
@@ -1064,7 +1091,7 @@ document.addEventListener('DOMContentLoaded', () => {
         reservationDetailsModal.classList.add('show');
     };
 
-    // Edit Reservation Logic
+    // Edit Reservation Logic (範囲文字列のパース＆所要枠数復元を修復)
     const editReservation = (dateStr, r) => {
         // Switch to form view
         if (reservationModal) {
@@ -1080,15 +1107,35 @@ document.addEventListener('DOMContentLoaded', () => {
             modalDateTitle.dataset.date = dateStr;
         }
 
+        // 新規予約時に生成された startTimeSelect があれば隠し、読み取り専用表示を出す
+        const existingSelect = document.getElementById('startTimeSelect');
+        if (existingSelect) existingSelect.style.display = 'none';
+        const displayEl = document.getElementById('selectedTimeDisplay');
+        if (displayEl) displayEl.style.display = 'block';
+
+        // 開始時刻単体("HH:MM")と元の枠数を復元
+        const reservations = getReservations();
+        const dayRes = reservations[dateStr] || [];
+        const targetKey = r.timestamp || (r.timeSlot + r.name);
+        const matchingSlots = dayRes
+            .filter(item => (item.timestamp || (item.timeSlot + item.name)) === targetKey)
+            .map(item => String(item.timeSlot).split(' - ')[0].trim())
+            .sort();
+
+        const startSlotOnly = matchingSlots.length > 0
+            ? matchingSlots[0]
+            : String(r.timeSlot || '').split(' - ')[0].trim();
+        const originalSlotCount = matchingSlots.length > 0 ? matchingSlots.length : 1;
+
         // Fill Form
         const safeVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ''; };
 
         safeVal('name', r.name);
         safeVal('studentId', r.studentId);
         safeVal('email', r.email);
-        safeVal('attendees', r.attendees);
+        safeVal('attendees', r.attendees || 1);
         safeVal('selectedTimeDisplay', `${dateStr}  ${r.timeSlot}`);
-        safeVal('timeSlot', r.timeSlot);
+        safeVal('timeSlot', startSlotOnly);
 
         // Selects
         const formatSelect = document.getElementById('format');
@@ -1097,7 +1144,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeSelect && r.type) typeSelect.value = r.type;
 
         // Remarks
-        const remarksArea = document.querySelector('#reservationForm textarea') || document.getElementById('remarks'); // fallback
+        const remarksArea = document.getElementById('remarks') || document.querySelector('#reservationForm textarea');
         if (remarksArea) remarksArea.value = r.remarks || '';
 
         // Privacy
@@ -1120,13 +1167,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     div.innerHTML = `
                         <h5 style="font-size: 0.9rem; color: #4a5568; margin: 0 0 0.8rem 0;">参加者 ${index + 2} (同席)</h5>
                         <div class="form-group" style="margin-bottom: 0.5rem;">
-                            <input type="text" class="add-name" placeholder="氏名" value="${a.name}" required style="width: 100%; padding: 10px; border: 1px solid #e2e8f0; border-radius: 8px;">
+                            <input type="text" class="add-name" placeholder="氏名" value="${escapeHtml(a.name)}" required style="width: 100%; padding: 10px; border: 1px solid #e2e8f0; border-radius: 8px;">
                         </div>
                         <div class="form-group" style="margin-bottom: 0.5rem;">
-                            <input type="text" class="add-id" placeholder="学籍番号" value="${a.id}" required style="width: 100%; padding: 10px; border: 1px solid #e2e8f0; border-radius: 8px;">
+                            <input type="text" class="add-id" placeholder="学籍番号" value="${escapeHtml(a.id)}" required style="width: 100%; padding: 10px; border: 1px solid #e2e8f0; border-radius: 8px;">
                         </div>
                         <div class="form-group" style="margin-bottom: 0;">
-                            <input type="email" class="add-email" placeholder="メールアドレス (任意)" value="${a.email || ''}" style="width: 100%; padding: 10px; border: 1px solid #e2e8f0; border-radius: 8px;">
+                            <input type="email" class="add-email" placeholder="メールアドレス (任意)" value="${escapeHtml(a.email || '')}" style="width: 100%; padding: 10px; border: 1px solid #e2e8f0; border-radius: 8px;">
                         </div>
                      `;
                     additionalAttendeesContainer.appendChild(div);
@@ -1134,15 +1181,29 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
-        // Lock Duration
+        // Restore & Lock Duration (元の枠数に一致させる)
         const dur = document.getElementById('duration');
-        if (dur) dur.disabled = true;
+        if (dur) {
+            Array.from(dur.options).forEach(opt => { opt.disabled = false; });
+            const hasOption = Array.from(dur.options).some(opt => parseInt(opt.value, 10) === originalSlotCount);
+            if (!hasOption) {
+                const customOpt = document.createElement('option');
+                customOpt.value = String(originalSlotCount);
+                customOpt.textContent = `${originalSlotCount * 10}分`;
+                customOpt.dataset.tempEdit = 'true';
+                dur.appendChild(customOpt);
+            }
+            dur.value = String(originalSlotCount);
+            dur.disabled = true;
+        }
+        const durationHint = document.getElementById('durationHint');
+        if (durationHint) durationHint.style.display = 'none';
 
         // Set Edit Mode
         const modeEl = document.getElementById('editMode');
         if (modeEl) modeEl.value = 'true';
         const tsEl = document.getElementById('originalTimestamp');
-        if (tsEl) tsEl.value = r.timestamp;
+        if (tsEl) tsEl.value = targetKey;
 
         // Change Button Text
         if (reservationForm) {
@@ -1154,40 +1215,85 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
-    // Safe Delete (Admin/Manual)
-    const deleteReservation = (dateStr, index) => {
-        if (!confirm('本当にこの予約を削除しますか？')) return;
+    // Safe Delete (Admin/Manual: サーバー側 cancelReservation トランザクション使用)
+    const deleteReservation = async (dateStr, targetKeyOrIndex, callback = null) => {
+        const reservations = getReservations();
+        const dayRes = reservations[dateStr] || [];
+        let targetRes = null;
+        if (typeof targetKeyOrIndex === 'number') {
+            targetRes = dayRes[targetKeyOrIndex];
+        } else {
+            targetRes = dayRes.find(r => (r.timestamp || (r.timeSlot + r.name)) === targetKeyOrIndex);
+        }
 
-        // Optimistic UI update or Wait? Better wait for safety.
-        fetchFromGas('reservations').then(fetchedData => {
-            let currentReservations = fetchedData || {};
-            if (currentReservations[dateStr] && currentReservations[dateStr][index]) {
-                currentReservations[dateStr].splice(index, 1);
-                if (currentReservations[dateStr].length === 0) {
-                    delete currentReservations[dateStr];
+        if (!targetRes) {
+            alert('予約が見つかりませんでした。最新データを再同期します。');
+            await syncDataWithGas(true);
+            if (callback) callback();
+            return;
+        }
+
+        const targetKey = targetRes.timestamp || (targetRes.timeSlot + targetRes.name);
+        showSyncing('予約を削除中...');
+        try {
+            const result = await postActionToGas({
+                action: 'cancelReservation',
+                date: dateStr,
+                timestamp: targetKey,
+                timeSlot: targetRes.timeSlot,
+                name: targetRes.name
+            });
+
+            if (result && result.success) {
+                if (result.updatedReservations) {
+                    localStorage.setItem('miyamoto_reservations', JSON.stringify(result.updatedReservations));
                 }
-
-                pushDataToGas('reservations', currentReservations).then(() => {
-                    localStorage.setItem('miyamoto_reservations', JSON.stringify(currentReservations));
-                    renderDashboard();
-                    renderCalendar(currentDate);
-                    // If in admin daily modal, refresh list
-                    if (adminDayModal.classList.contains('show')) {
-                        renderAdminReservationsList(dateStr);
-                    }
-                    alert('予約を削除しました');
-                });
+                renderDashboard();
+                renderCalendar(currentDate);
+                if (adminDayModal && adminDayModal.classList.contains('show')) {
+                    renderAdminReservationsList(dateStr);
+                }
+                if (callback) callback();
+                showToast('予約を削除しました');
             } else {
-                alert('予約が見つかりませんでした。既に削除されている可能性があります。');
-                // Sync anyway
-                syncDataWithGas(true);
+                alert('予約の削除に失敗しました: ' + (result?.error || '不明なエラー'));
+                await syncDataWithGas(true);
+                if (callback) callback();
             }
-        });
+        } catch (err) {
+            alert('通信エラーのため予約を削除できませんでした。');
+        }
     };
 
     const getOpenSlots = () => {
         const data = localStorage.getItem('miyamoto_open_slots');
         return data ? JSON.parse(data) : {};
+    };
+
+    // 指定日付のみをサーバー側で安全にマージ更新（他日付の上書き競合を防止）
+    const saveOpenSlotsForDates = async (updatesMap) => {
+        const open = getOpenSlots();
+        Object.keys(updatesMap).forEach(dateStr => {
+            const slots = updatesMap[dateStr];
+            if (!Array.isArray(slots) || slots.length === 0) {
+                delete open[dateStr];
+            } else {
+                open[dateStr] = slots;
+            }
+        });
+        localStorage.setItem('miyamoto_open_slots', JSON.stringify(open));
+
+        try {
+            const result = await postActionToGas({ action: 'updateOpenSlots', updates: updatesMap });
+            if (result && result.success && result.updatedOpenSlots) {
+                localStorage.setItem('miyamoto_open_slots', JSON.stringify(result.updatedOpenSlots));
+            }
+            return result;
+        } catch (err) {
+            console.error('updateOpenSlots failed:', err);
+            showToast('枠設定の保存に失敗しました。通信状況をご確認ください。');
+            return { success: false, error: err.message };
+        }
     };
 
     const saveOpenSlots = (open) => {
@@ -1197,23 +1303,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const toggleOpenSlot = (dateStr, slot) => {
         const open = getOpenSlots();
-        if (!open[dateStr]) {
-            open[dateStr] = [];
-        }
+        const daySlots = open[dateStr] ? [...open[dateStr]] : [];
 
-        const index = open[dateStr].indexOf(slot);
+        const index = daySlots.indexOf(slot);
         if (index === -1) {
-            open[dateStr].push(slot); // Add to open list (Make Available)
+            daySlots.push(slot);
         } else {
-            open[dateStr].splice(index, 1); // Remove from open list (Make Unavailable)
+            daySlots.splice(index, 1);
         }
+        daySlots.sort();
 
-        // Cleanup if empty
-        if (open[dateStr].length === 0) {
-            delete open[dateStr];
-        }
-
-        saveOpenSlots(open);
+        saveOpenSlotsForDates({ [dateStr]: daySlots });
         renderCalendar(currentDate);
         renderDashboard();
     };
@@ -1232,9 +1332,19 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const getDateConfig = () => JSON.parse(localStorage.getItem('miyamoto_date_config')) || {};
-    const saveDateConfig = (c) => {
+    const saveDateConfig = (c, targetDateStr = null) => {
         localStorage.setItem('miyamoto_date_config', JSON.stringify(c));
-        pushDataToGas('date_config', c);
+        if (targetDateStr) {
+            postActionToGas({ action: 'updateDateConfig', date: targetDateStr, config: c[targetDateStr] || {} })
+                .then(res => {
+                    if (res && res.success && res.updatedDateConfig) {
+                        localStorage.setItem('miyamoto_date_config', JSON.stringify(res.updatedDateConfig));
+                    }
+                })
+                .catch(() => {});
+        } else {
+            pushDataToGas('date_config', c);
+        }
         renderCalendar(currentDate);
     };
 
@@ -1275,7 +1385,47 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // Days
-        const today = new Date();
+        const todayMidnight = new Date();
+        todayMidnight.setHours(0, 0, 0, 0);
+        const todayYMD = toLocalYMD(new Date());
+
+        const reservations = getReservations();
+        const openSlotsMap = getOpenSlots();
+
+        // ツールチップ生成ヘルパー（未来日・管理者過去日で共通利用）
+        const buildSlotTooltip = (daysOpen, daysReservations, titleText) => {
+            const tooltip = document.createElement('div');
+            tooltip.className = 'cell-tooltip';
+            let tooltipHtml = `<div class="tooltip-title">${titleText}</div><div class="tooltip-grid">`;
+            timeSlots.forEach(slot => {
+                let className = 'tooltip-slot';
+                const isOpen = daysOpen.some(s => s === slot || s.startsWith(slot + ' '));
+                const isBooked = daysReservations.some(r => (r.timeSlot === slot || r.timeSlot.startsWith(slot + ' ')) && r.privacyType !== 'open');
+                const hasOpenBooking = daysReservations.some(r => (r.timeSlot === slot || r.timeSlot.startsWith(slot + ' ')) && r.privacyType === 'open');
+
+                if (isBooked) className += ' booked';
+                else if (hasOpenBooking) className += ' shared';
+                else if (!isOpen) className += ' blocked';
+                else className += ' available';
+
+                tooltipHtml += `<div class="${className}">${slot}</div>`;
+            });
+            tooltipHtml += '</div>';
+            tooltip.innerHTML = tooltipHtml;
+            return tooltip;
+        };
+
+        // 予約を timestamp 単位でユニーク集計するヘルパー
+        const getUniqueBookings = (daysReservations) => {
+            const uniqueBookings = {};
+            daysReservations.forEach(r => {
+                const key = r.timestamp || (r.timeSlot + r.name);
+                if (!uniqueBookings[key]) uniqueBookings[key] = r;
+            });
+            const list = Object.values(uniqueBookings);
+            list.sort((a, b) => a.timeSlot.localeCompare(b.timeSlot));
+            return list;
+        };
 
         for (let i = 1; i <= daysInMonth; i++) {
             const d = new Date(year, month, i);
@@ -1283,12 +1433,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const el = document.createElement('div');
             el.className = 'calendar-cell';
 
-            const isToday = toLocalYMD(new Date()) === dateStr;
-            if (isToday) {
+            if (todayYMD === dateStr) {
                 el.classList.add('is-today');
             }
-
-
 
             // Render Date Number
             const numberEl = document.createElement('span');
@@ -1296,33 +1443,45 @@ document.addEventListener('DOMContentLoaded', () => {
             numberEl.textContent = i;
             el.appendChild(numberEl);
 
-            // Check if past
-            if (d < new Date(today.setHours(0, 0, 0, 0))) {
+            const daysReservations = reservations[dateStr] || [];
+            const daysOpen = openSlotsMap[dateStr] || [];
+            const uniqueResList = getUniqueBookings(daysReservations);
+
+            const isPast = d < todayMidnight;
+
+            if (isPast) {
                 el.classList.add('past-date');
+
+                // 管理者モード時のみ、過去日の予約件数をすっきり1行で表示＆クリック閲覧可
+                if (isAdminMode) {
+                    if (uniqueResList.length > 0) {
+                        const usedBadge = document.createElement('div');
+                        usedBadge.className = 'past-usage-badge used';
+                        usedBadge.textContent = `予約 ${uniqueResList.length}件`;
+                        el.appendChild(usedBadge);
+                        el.appendChild(buildSlotTooltip(daysOpen, daysReservations, '過去の実績（枠・予約）'));
+                    } else if (daysOpen.length > 0) {
+                        const unusedBadge = document.createElement('div');
+                        unusedBadge.className = 'past-usage-badge unused';
+                        unusedBadge.textContent = `開放 ${daysOpen.length}枠`;
+                        el.appendChild(unusedBadge);
+                        el.appendChild(buildSlotTooltip(daysOpen, daysReservations, '過去の実績（枠開放のみ）'));
+                    }
+
+                    el.addEventListener('click', () => {
+                        openAdminModal(d, dateStr);
+                    });
+                }
             } else {
-                // Availability Logic
-                const reservations = getReservations();
-                const openSlotsMap = getOpenSlots();
-
-                const daysReservations = reservations[dateStr] || [];
-                const daysOpen = openSlotsMap[dateStr] || [];
-
-                // Calculate available slots considering 'open' policy
-                // A slot is available if:
-                // 1. It is in daysOpen
-                // 2. AND (It is NOT in bookedTimes OR It IS in bookedTimes but is 'open')
-
+                // Availability Logic (当日〜未来日)
                 let availableCount = 0;
                 daysOpen.forEach(slot => {
                     const resInSlot = daysReservations.filter(r => r.timeSlot === slot);
                     if (resInSlot.length === 0) {
-                        availableCount++; // Completely free
+                        availableCount++;
                     } else {
-                        // Check if all reservations in this slot are open
                         const allOpen = resInSlot.every(r => r.privacyType === 'open');
-                        if (allOpen) {
-                            availableCount++; // Still available for joining
-                        }
+                        if (allOpen) availableCount++;
                     }
                 });
 
@@ -1331,10 +1490,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 statusContainer.className = 'availability-indicator';
 
                 if (daysOpen.length === 0) {
-                    // No slots defined for this day -> Inactive (Gray)
                     statusContainer.innerHTML = '<span class="dot inactive"></span>';
                 } else if (availableCount <= 0) {
-                    // Slots defined but all booked -> Full (Red)
                     statusContainer.innerHTML = '<span class="dot full"></span>';
                 } else if (availableCount <= 2) {
                     statusContainer.innerHTML = '<span class="dot few"></span>';
@@ -1343,29 +1500,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 el.appendChild(statusContainer);
 
-                // Booking Count Badge (New Feature)
-                // Booking Count Badge (Modified)
-                if (daysReservations.length > 0) {
-                    // Count unique bookings by timestamp
-                    const uniqueBookings = {};
-                    daysReservations.forEach(r => {
-                        const key = r.timestamp || (r.timeSlot + r.name);
-                        if (!uniqueBookings[key]) {
-                            uniqueBookings[key] = r;
-                        }
-                    });
-                    const uniqueResList = Object.values(uniqueBookings);
-                    uniqueResList.sort((a, b) => a.timeSlot.localeCompare(b.timeSlot));
-
+                // Booking Count Badge
+                if (uniqueResList.length > 0) {
                     const earliestTime = uniqueResList[0].timeSlot.split(' - ')[0];
-
                     const countBadge = document.createElement('div');
                     countBadge.className = 'booking-count-badge';
                     countBadge.textContent = `${earliestTime} (${uniqueResList.length}件)`;
                     el.appendChild(countBadge);
                 }
 
-                // Remaining Slots Badge (New Feature)
+                // Remaining Slots Badge
                 if (availableCount > 0) {
                     const remainingBadge = document.createElement('div');
                     remainingBadge.className = 'remaining-count-badge';
@@ -1373,54 +1517,17 @@ document.addEventListener('DOMContentLoaded', () => {
                     el.appendChild(remainingBadge);
                 }
 
-                // Tooltip (Visualization of All Slots)
-                const tooltip = document.createElement('div');
-                tooltip.className = 'cell-tooltip';
-
-                let tooltipHtml = '<div class="tooltip-title">予約状況</div><div class="tooltip-grid">';
-
-                // Reuse existing variables daysReservations, daysOpen, bookedTimes
-                timeSlots.forEach(slot => {
-                    let className = 'tooltip-slot';
-                    // Compatibility: Check exact match OR legacy "HH:MM - HH:MM" format
-                    const isOpen = daysOpen.some(s => s === slot || s.startsWith(slot + ' '));
-                    const isBooked = daysReservations.some(r => (r.timeSlot === slot || r.timeSlot.startsWith(slot + ' ')) && r.privacyType !== 'open'); // Booked if private
-                    const hasOpenBooking = daysReservations.some(r => (r.timeSlot === slot || r.timeSlot.startsWith(slot + ' ')) && r.privacyType === 'open'); // Has open booking
-
-                    if (isBooked) {
-                        className += ' booked';
-                    } else if (hasOpenBooking) {
-                        className += ' shared'; // Indicate shared slot
-                    } else if (!isOpen) {
-                        // Not open means 'Blocked' in this context
-                        className += ' blocked';
-                    } else {
-                        className += ' available';
-                    }
-
-                    // 15-minute slot handling
-                    // const simpleTime = slot.split(' - ')[0]; // OLD
-                    const simpleTime = slot; // NEW: slot is just "HH:MM"
-                    tooltipHtml += `<div class="${className}">${simpleTime}</div>`;
-                });
-                tooltipHtml += '</div>';
-
-                tooltip.innerHTML = tooltipHtml;
-                el.appendChild(tooltip);
+                // Tooltip
+                el.appendChild(buildSlotTooltip(daysOpen, daysReservations, '予約状況'));
 
                 // Add Click Event
                 el.addEventListener('click', () => {
-                    if (el.classList.contains('past-date')) return;
-
                     if (!isAdminMode) {
-                        // Check Same Day Policy for THIS date
                         const dateConfig = getDateConfig();
                         const todayStr = toLocalYMD(new Date());
 
-                        // If checking for Today, see if it is allowed
                         if (dateStr === todayStr) {
                             const config = dateConfig[dateStr] || {};
-                            // Default to true. If explicitly false, block.
                             if (config.allowSameDay === false) {
                                 alert('本日の当日予約は受け付けていません。');
                                 return;
@@ -1651,9 +1758,87 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
+    // 選択された開始時刻から連続して予約可能な最大枠数を計算し、所要時間選択肢を自動調整
+    const updateDurationOptions = (dateStr, startSlot) => {
+        const durSelect = document.getElementById('duration');
+        const hintEl = document.getElementById('durationHint');
+        if (!durSelect || !dateStr || !startSlot) return;
+
+        // 編集用の一時optionがあれば削除
+        Array.from(durSelect.options).forEach(opt => {
+            if (opt.dataset.tempEdit === 'true') opt.remove();
+        });
+
+        const startIdx = timeSlots.indexOf(startSlot);
+        if (startIdx === -1) return;
+
+        const openSlotsMap = getOpenSlots();
+        const reservations = getReservations();
+        const dayOpen = openSlotsMap[dateStr] || [];
+        const dayRes = reservations[dateStr] || [];
+        const checkedPrivacy = document.querySelector('input[name="privacyType"]:checked');
+        const myPrivacy = checkedPrivacy ? checkedPrivacy.value : 'private';
+
+        let maxConsecutive = 0;
+        for (let i = startIdx; i < timeSlots.length; i++) {
+            const slot = timeSlots[i];
+            const isOpen = dayOpen.some(s => s === slot || s.startsWith(slot + ' '));
+            if (!isOpen) break;
+
+            const existing = dayRes.filter(r => r.timeSlot === slot);
+            if (existing.length > 0) {
+                const hasPrivate = existing.some(r => r.privacyType !== 'open');
+                if (hasPrivate) break;
+                if (myPrivacy === 'private') break;
+            }
+            maxConsecutive++;
+        }
+
+        const effectiveMax = Math.max(1, maxConsecutive);
+        const enabledValues = [];
+        Array.from(durSelect.options).forEach(opt => {
+            const val = parseInt(opt.value, 10);
+            if (val > effectiveMax) {
+                opt.disabled = true;
+            } else {
+                opt.disabled = false;
+                enabledValues.push(val);
+            }
+        });
+
+        // 現在の選択値が無効なら、予約可能な最大時間（最大30分を上限目安）へ自動切り替え
+        const currentVal = parseInt(durSelect.value, 10);
+        if (!enabledValues.includes(currentVal) && enabledValues.length > 0) {
+            const preferred = enabledValues.includes(3) ? 3 : enabledValues[enabledValues.length - 1];
+            durSelect.value = String(preferred);
+        }
+
+        if (hintEl) {
+            if (effectiveMax < 9) {
+                hintEl.textContent = `※この開始時刻は連続して最大 ${effectiveMax * 10}分 まで予約可能です`;
+                hintEl.style.display = 'block';
+            } else {
+                hintEl.style.display = 'none';
+            }
+        }
+    };
+
+    // 公開設定ラジオ変更時も連続可能枠を再計算（編集モード以外）
+    document.getElementsByName('privacyType').forEach(radio => {
+        radio.addEventListener('change', () => {
+            const isEdit = document.getElementById('editMode')?.value === 'true';
+            if (!isEdit) {
+                const dStr = modalDateTitle?.dataset.date;
+                const sSlot = document.getElementById('timeSlot')?.value;
+                if (dStr && sSlot) updateDurationOptions(dStr, sSlot);
+            }
+        });
+    });
+
     const moveToBookingForm = (slots) => {
         // slots is array of valid start times for this block
         if (!Array.isArray(slots)) slots = [slots];
+        const dateStr = modalDateTitle ? modalDateTitle.dataset.date : '';
 
         // 1. Setup Time Selector in Form
         const displayContainer = document.getElementById('selectedTimeDisplay').parentElement;
@@ -1668,6 +1853,8 @@ document.addEventListener('DOMContentLoaded', () => {
             timeSelect.style.cssText = 'width:100%; padding:0.6rem; border:1px solid #e2e8f0; border-radius:6px; background:#f7fafc; font-weight:bold; color:var(--color-primary);';
             timeSelect.addEventListener('change', (e) => {
                 document.getElementById('timeSlot').value = e.target.value;
+                const currentDateStr = modalDateTitle ? modalDateTitle.dataset.date : '';
+                updateDurationOptions(currentDateStr, e.target.value);
             });
             // Hide Input, Show Select
             timeInput.style.display = 'none';
@@ -1690,10 +1877,11 @@ document.addEventListener('DOMContentLoaded', () => {
         timeSelect.value = slots[0];
         document.getElementById('timeSlot').value = slots[0];
 
-        // 3. Transition
+        // 3. Transition & Auto-adjust Duration (10分インターバル対応)
         bookingScheduleView.style.display = 'none';
         bookingFormContainer.style.display = 'block';
         autoFillPersonalInfo(); // Pre-fill on move
+        setTimeout(() => updateDurationOptions(dateStr, slots[0]), 0);
     };
 
     backToScheduleBtn.addEventListener('click', () => {
@@ -1701,207 +1889,385 @@ document.addEventListener('DOMContentLoaded', () => {
         bookingScheduleView.style.display = 'block';
     });
 
-    // Admin Management Modal
+    // Admin Slot Draft State
+    let adminDraftState = {
+        dateStr: null,
+        originalSet: new Set(),
+        draftSet: new Set(),
+        bookedBySlot: {},
+        lastSelectedByPeriod: {},
+        canEdit: false
+    };
+
+    const isDraftDirty = () => {
+        if (adminDraftState.originalSet.size !== adminDraftState.draftSet.size) return true;
+        for (const s of adminDraftState.draftSet) {
+            if (!adminDraftState.originalSet.has(s)) return true;
+        }
+        return false;
+    };
+
+    const syncAdminDraftUI = () => {
+        // 1. チップの選択状態更新
+        adminTimeSlots.querySelectorAll('.slot-chip').forEach(btn => {
+            const slot = btn.dataset.slot;
+            if (adminDraftState.draftSet.has(slot)) btn.classList.add('active');
+            else btn.classList.remove('active');
+        });
+
+        // 2. 各時限の選択数バッジ更新
+        adminTimeSlots.querySelectorAll('.period-slot-card').forEach(card => {
+            const periodId = card.dataset.periodId;
+            const period = classPeriods.find(p => p.id === periodId);
+            const pill = card.querySelector('.period-count-pill');
+            if (period && pill) {
+                const count = period.slots.filter(s => adminDraftState.draftSet.has(s)).length;
+                pill.textContent = `${count}/${period.slots.length}`;
+                if (count > 0) pill.classList.add('has-open');
+                else pill.classList.remove('has-open');
+            }
+        });
+
+        // 3. ヘッダー合計表示
+        const summaryEl = document.getElementById('adminSelectedSlotsSummary');
+        if (summaryEl) {
+            summaryEl.textContent = `選択中: ${adminDraftState.draftSet.size}枠`;
+        }
+
+        // 4. スティッキー保存バーの表示制御
+        const saveBar = document.getElementById('adminSlotsSaveBar');
+        const dirtyText = document.getElementById('adminSlotsDirtyText');
+        if (saveBar) {
+            const dirty = adminDraftState.canEdit && isDraftDirty();
+            saveBar.style.display = dirty ? 'flex' : 'none';
+            if (dirty && dirtyText) {
+                dirtyText.innerHTML = `<i class="fas fa-exclamation-circle"></i> 未保存の変更あり（選択中: ${adminDraftState.draftSet.size}枠）`;
+            }
+        }
+    };
+
+    // 保存・戻すボタンのイベント（1回だけ登録）
+    const adminSlotsSaveBtn = document.getElementById('adminSlotsSaveBtn');
+    const adminSlotsDiscardBtn = document.getElementById('adminSlotsDiscardBtn');
+    if (adminSlotsSaveBtn) {
+        adminSlotsSaveBtn.addEventListener('click', async () => {
+            if (!adminDraftState.dateStr || !adminDraftState.canEdit) return;
+            const sortedSlots = Array.from(adminDraftState.draftSet).sort();
+            const origHtml = adminSlotsSaveBtn.innerHTML;
+            adminSlotsSaveBtn.disabled = true;
+            adminSlotsSaveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 保存中...';
+            try {
+                const res = await saveOpenSlotsForDates({ [adminDraftState.dateStr]: sortedSlots });
+                if (res && res.success !== false) {
+                    adminDraftState.originalSet = new Set(sortedSlots);
+                    syncAdminDraftUI();
+                    renderCalendar(currentDate);
+                    renderDashboard();
+                    showToast(`${adminDraftState.dateStr} の予約枠（${sortedSlots.length}枠）を保存しました`);
+                }
+            } finally {
+                adminSlotsSaveBtn.disabled = false;
+                adminSlotsSaveBtn.innerHTML = origHtml;
+            }
+        });
+    }
+    if (adminSlotsDiscardBtn) {
+        adminSlotsDiscardBtn.addEventListener('click', () => {
+            adminDraftState.draftSet = new Set(adminDraftState.originalSet);
+            syncAdminDraftUI();
+            showToast('変更を元に戻しました');
+        });
+    }
+
+    // Admin Management Modal (時限チップ・テンプレート・先週コピー・まとめ保存版)
     const openAdminModal = (dateObj, dateStr) => {
         adminDateTitle.textContent = `${dateObj.getMonth() + 1}月${dateObj.getDate()} 日の設定`;
         adminDateTitle.dataset.date = dateStr;
 
-        // 1. Render Slots Checkboxes
         adminTimeSlots.innerHTML = '';
         const openSlotsMap = getOpenSlots();
-        const daysOpen = openSlotsMap[dateStr] || [];
+        const daysOpenRaw = openSlotsMap[dateStr] || [];
+        const reservations = getReservations();
+        const daysReservations = reservations[dateStr] || [];
+
+        // 既存予約をスロットごとに集計（誤閉鎖防止用）
+        const bookedBySlot = {};
+        daysReservations.forEach(r => {
+            const s = String(r.timeSlot).split(' - ')[0].trim();
+            if (!bookedBySlot[s]) bookedBySlot[s] = [];
+            if (!bookedBySlot[s].includes(r.name)) bookedBySlot[s].push(r.name);
+        });
+
+        // 現在の開放枠を timeSlots 準拠の Set に正規化
+        const initialSet = new Set();
+        timeSlots.forEach(slot => {
+            if (daysOpenRaw.some(openSlot => openSlot === slot || String(openSlot).startsWith(slot + ' '))) {
+                initialSet.add(slot);
+            }
+        });
 
         // Permission Check
         const isFaculty = currentAdminUser && currentAdminUser.status === 'faculty';
         const isAdmin = currentAdminUser && currentAdminUser.status === 'admin';
-        const isSystemAdmin = !currentAdminUser; // Fallback master account
+        const isSystemAdmin = !currentAdminUser;
         const canEdit = isFaculty || isAdmin || isSystemAdmin;
 
+        adminDraftState = {
+            dateStr,
+            originalSet: new Set(initialSet),
+            draftSet: new Set(initialSet),
+            bookedBySlot,
+            lastSelectedByPeriod: {},
+            canEdit
+        };
+
         // --- Daily Batch Controls Setup ---
+        const dailyBatchBox = document.getElementById('dailyBatchControlsBox');
         if (canEdit && dailyBatchStartTime && dailyBatchEndTime) {
             dailyBatchStartTime.innerHTML = '';
             dailyBatchEndTime.innerHTML = '';
             dailyBatchApplyBtn.disabled = false;
             dailyBatchApplyBtn.style.opacity = '1';
 
-            // Helper for Time Calculation
             const getEndTime = (startTime) => {
                 const [h, m] = startTime.split(':').map(Number);
                 let endM = m + 10;
                 let endH = h;
-                if (endM >= 60) {
-                    endM -= 60;
-                    endH++;
-                }
+                if (endM >= 60) { endM -= 60; endH++; }
                 return `${String(endH).padStart(2, '0')}:${String(endM).padStart(2, '0')}`;
             };
 
             timeSlots.forEach((slot, index) => {
-                const start = slot;
-                const end = getEndTime(slot);
-
                 const optStart = document.createElement('option');
                 optStart.value = index;
-                optStart.textContent = start;
+                optStart.textContent = slot;
+                if (slot === '12:50') optStart.selected = true;
                 dailyBatchStartTime.appendChild(optStart);
 
                 const optEnd = document.createElement('option');
                 optEnd.value = index;
-                optEnd.textContent = end;
-                if (index === timeSlots.length - 1) optEnd.selected = true;
+                optEnd.textContent = getEndTime(slot);
+                if (slot === '16:10') optEnd.selected = true;
                 dailyBatchEndTime.appendChild(optEnd);
             });
-            // Show container
-            dailyBatchStartTime.parentElement.parentElement.style.display = 'block';
+            if (dailyBatchBox) dailyBatchBox.style.display = 'block';
         } else {
-            // Hide container if no permission
-            if (dailyBatchStartTime) dailyBatchStartTime.parentElement.parentElement.style.display = 'none';
+            if (dailyBatchBox) dailyBatchBox.style.display = 'none';
         }
-        // ----------------------------------
 
-        // Controls Container
-        const controlsContainer = document.createElement('div');
-        // Added grid-column: 1 / -1 to make it span full width in the grid
-        controlsContainer.style.cssText = 'grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; padding: 0.5rem; background: #f7fafc; border-radius: 4px; border: 1px solid #edf2f7; flex-wrap: wrap; gap: 8px;';
+        // --- クイック操作バー（先週コピー / テンプレート / 当日予約 / 全解除） ---
+        const toolsBar = document.createElement('div');
+        toolsBar.className = 'slot-tools-bar';
 
-        const notice = document.createElement('div');
-        notice.style.cssText = 'color: #4a5568; font-size: 0.85rem; display: flex; align-items: center; gap: 6px;';
         if (!canEdit) {
-            notice.innerHTML = '<i class="fas fa-lock"></i> 教員・管理者のみ変更可能';
+            toolsBar.innerHTML = '<div style="color:#4a5568; font-size:0.84rem;"><i class="fas fa-lock"></i> 教員・管理者のみ予約枠を変更できます</div>';
         } else {
-            notice.innerHTML = '<i class="fas fa-info-circle" style="color:#4299e1;"></i> <span style="white-space:nowrap;">チェックを入れた枠が「予約可能」になります。</span>';
-        }
-        controlsContainer.appendChild(notice);
+            // 1行目: 先週コピー / 全解除 / 当日予約トグル
+            const row1 = document.createElement('div');
+            row1.className = 'slot-tools-row';
+            row1.style.justifyContent = 'space-between';
 
-        // --- Clear All Button ---
-        if (canEdit) {
-            const clearBtn = document.createElement('button');
-            clearBtn.textContent = 'すべてのチェックを外す';
-            clearBtn.style.cssText = 'padding: 4px 10px; font-size: 0.8rem; background: #e53e3e; color: white; border: none; border-radius: 4px; cursor: pointer; white-space: nowrap;';
-            clearBtn.addEventListener('click', () => {
-                if (!confirm('この日の予約枠をすべて解除してもよろしいですか？')) return;
+            const leftBtns = document.createElement('div');
+            leftBtns.className = 'slot-tools-row';
 
-                const checkboxes = adminTimeSlots.querySelectorAll('input[type="checkbox"].slot-checkbox');
-                checkboxes.forEach(cb => cb.checked = false);
-
-                const openSlots = getOpenSlots();
-                delete openSlots[dateStr];
-                saveOpenSlots(openSlots);
-
-                renderCalendar(currentDate);
-                showToast('予約枠をすべて解除しました');
+            // 先週の同曜日をコピー
+            const copyLastWeekBtn = document.createElement('button');
+            copyLastWeekBtn.type = 'button';
+            copyLastWeekBtn.className = 'slot-tool-btn accent';
+            copyLastWeekBtn.innerHTML = '<i class="fas fa-copy"></i> 先週の同曜日をコピー';
+            copyLastWeekBtn.addEventListener('click', () => {
+                const parts = dateStr.split('-').map(Number);
+                const prevWeekDate = new Date(parts[0], parts[1] - 1, parts[2] - 7);
+                const prevStr = toLocalYMD(prevWeekDate);
+                const prevSlots = getOpenSlots()[prevStr] || [];
+                if (prevSlots.length === 0) {
+                    showToast(`先週（${prevStr}）には設定された枠がありませんでした`);
+                    return;
+                }
+                const nextSet = new Set();
+                timeSlots.forEach(s => {
+                    if (prevSlots.some(p => p === s || String(p).startsWith(s + ' '))) nextSet.add(s);
+                });
+                adminDraftState.draftSet = nextSet;
+                syncAdminDraftUI();
+                showToast(`先週（${prevStr}）の ${nextSet.size}枠 を読み込みました。「この日の枠を保存」で確定してください`);
             });
-            controlsContainer.appendChild(clearBtn);
-        }
+            leftBtns.appendChild(copyLastWeekBtn);
 
-        adminTimeSlots.appendChild(controlsContainer);
+            // 全解除
+            const clearBtn = document.createElement('button');
+            clearBtn.type = 'button';
+            clearBtn.className = 'slot-tool-btn danger';
+            clearBtn.innerHTML = '<i class="fas fa-eraser"></i> すべて解除';
+            clearBtn.addEventListener('click', () => {
+                const bookedCount = Object.keys(bookedBySlot).length;
+                const msg = bookedCount > 0
+                    ? `この日には既に ${bookedCount}枠 に予約が入っています。\nすべての枠を解除してもよろしいですか？`
+                    : 'この日の選択をすべて解除しますか？';
+                if (!confirm(msg)) return;
+                adminDraftState.draftSet = new Set();
+                syncAdminDraftUI();
+            });
+            leftBtns.appendChild(clearBtn);
+            row1.appendChild(leftBtns);
 
-        // Date-Specific Settings (Same Day Booking)
-        if (canEdit) {
+            // 当日予約を許可チェック
             const dateConfig = getDateConfig();
             const currentConfig = dateConfig[dateStr] || {};
-            const isAllowed = currentConfig.allowSameDay !== false; // Default true
-
-            const settingsDiv = document.createElement('div');
-            // Added grid-column: 1 / -1 to make it span full width
-            settingsDiv.style.gridColumn = '1 / -1';
-            settingsDiv.style.marginBottom = '1rem';
-            settingsDiv.style.textAlign = 'right'; // Align to right or left as preferred
-
+            const isAllowed = currentConfig.allowSameDay !== false;
             const sameDayLabel = document.createElement('label');
-            sameDayLabel.className = 'slot-checkbox-label';
-            sameDayLabel.style.fontWeight = 'bold';
-            sameDayLabel.style.display = 'inline-flex'; // Fix display
-            sameDayLabel.style.width = 'auto'; // Auto width
-            sameDayLabel.innerHTML = `
-                <input type="checkbox" id="adminSameDayToggle">
-                <div style="margin-left:8px;">当日予約を許可 <span style="font-weight:normal; font-size:0.85rem; color:#718096;">(この日のみ)</span></div>
-            `;
+            sameDayLabel.style.cssText = 'display:inline-flex; align-items:center; gap:6px; font-size:0.8rem; font-weight:600; color:#2d3748; cursor:pointer;';
+            sameDayLabel.innerHTML = '<input type="checkbox" id="adminSameDayToggle" style="width:auto;"> 当日予約を許可';
             const sameDayCheckbox = sameDayLabel.querySelector('#adminSameDayToggle');
             sameDayCheckbox.checked = isAllowed;
-
             sameDayCheckbox.addEventListener('change', () => {
                 if (!dateConfig[dateStr]) dateConfig[dateStr] = {};
                 dateConfig[dateStr].allowSameDay = sameDayCheckbox.checked;
-                saveDateConfig(dateConfig);
-                toast.textContent = '設定を保存しました';
-                toast.className = 'toast show success';
-                setTimeout(() => toast.className = 'toast', 3000);
+                saveDateConfig(dateConfig, dateStr);
+                showToast(sameDayCheckbox.checked ? '当日予約を許可しました' : '当日予約を不可にしました');
             });
-
-            settingsDiv.appendChild(sameDayLabel);
-            adminTimeSlots.appendChild(settingsDiv);
+            row1.appendChild(sameDayLabel);
+            toolsBar.appendChild(row1);
         }
 
-        // Group slots by AM/PM
-        const amSlots = [];
-        const pmSlots = [];
-        timeSlots.forEach((slot, index) => {
-            const hour = parseInt(slot.split(':')[0], 10);
-            if (hour < 12) amSlots.push({ slot, index });
-            else pmSlots.push({ slot, index });
-        });
+        adminTimeSlots.appendChild(toolsBar);
 
-        const renderSlotGroup = (groupSlots, title) => {
-            const groupHeader = document.createElement('h5');
-            groupHeader.textContent = title;
-            groupHeader.style.cssText = 'width: 100%; margin: 1rem 0 0.5rem; color: #2c5282; border-bottom: 1px solid #e2e8f0; padding-bottom: 0.25rem;';
-            adminTimeSlots.appendChild(groupHeader);
+        // --- 時限ごと（1限〜6限・昼休み）のコンパクトチップカード ---
+        classPeriods.forEach(period => {
+            const card = document.createElement('div');
+            card.className = 'period-slot-card';
+            card.dataset.periodId = period.id;
 
-            const gridContainer = document.createElement('div');
-            gridContainer.className = 'admin-slots-grid';
-            // Adjust grid for more items (4 columns)
-            gridContainer.style.gridTemplateColumns = 'repeat(auto-fill, minmax(80px, 1fr))';
+            const header = document.createElement('div');
+            header.className = 'period-slot-header';
 
-            groupSlots.forEach(({ slot, index }) => {
-                const label = document.createElement('label');
-                label.className = 'slot-checkbox-label';
-                label.style.fontSize = '0.8rem'; // Slightly smaller font
-                if (!canEdit) {
-                    label.style.opacity = '0.6';
-                    label.style.cursor = 'not-allowed';
-                }
+            const titleWrap = document.createElement('div');
+            titleWrap.className = 'period-slot-title';
+            titleWrap.innerHTML = `
+                <span>${period.name}</span>
+                <span class="period-slot-time">${period.start}〜${period.end}</span>
+                <span class="period-count-pill">0/${period.slots.length}</span>
+            `;
+            header.appendChild(titleWrap);
 
-                const checkbox = document.createElement('input');
-                checkbox.type = 'checkbox';
-                checkbox.className = 'slot-checkbox';
+            if (canEdit) {
+                const quickWrap = document.createElement('div');
+                quickWrap.className = 'period-quick-actions';
 
-                // Compatibility check: Match exact slot OR legacy format starting with slot
-                const isChecked = daysOpen.some(openSlot => openSlot === slot || openSlot.startsWith(slot + ' '));
-                checkbox.checked = isChecked;
-
-                checkbox.disabled = !canEdit;
-
-                checkbox.addEventListener('change', () => {
-                    const newDaysOpen = getOpenSlots()[dateStr] || [];
-                    if (checkbox.checked) {
-                        if (!newDaysOpen.includes(slot)) newDaysOpen.push(slot);
-                    } else {
-                        // Remove exact or legacy matches
-                        const removeIdx = newDaysOpen.findIndex(s => s === slot || s.startsWith(slot + ' '));
-                        if (removeIdx !== -1) newDaysOpen.splice(removeIdx, 1);
-                    }
-                    // Sort slots
-                    newDaysOpen.sort();
-
-                    const openSlots = getOpenSlots();
-                    openSlots[dateStr] = newDaysOpen;
-                    saveOpenSlots(openSlots);
-
-                    renderCalendar(currentDate); // Refresh UI
+                const allOnBtn = document.createElement('button');
+                allOnBtn.type = 'button';
+                allOnBtn.className = 'period-quick-btn';
+                allOnBtn.textContent = '全ON';
+                allOnBtn.addEventListener('click', () => {
+                    period.slots.forEach(s => adminDraftState.draftSet.add(s));
+                    syncAdminDraftUI();
                 });
 
-                checkbox.dataset.index = index;
+                const applyIntervalFromAnchor = (step, labelText) => {
+                    // 起点の決定：直前にONにした枠 ＞ 時限内で最初にONになっている枠 ＞ 先頭(0)
+                    let startIdx = 0;
+                    const lastSlot = adminDraftState.lastSelectedByPeriod[period.id];
+                    if (lastSlot && adminDraftState.draftSet.has(lastSlot)) {
+                        const foundLast = period.slots.indexOf(lastSlot);
+                        if (foundLast !== -1) startIdx = foundLast;
+                    } else {
+                        const firstSelected = period.slots.findIndex(s => adminDraftState.draftSet.has(s));
+                        if (firstSelected !== -1) startIdx = firstSelected;
+                    }
 
-                label.appendChild(checkbox);
-                label.appendChild(document.createTextNode(slot)); // Just display start time
-                gridContainer.appendChild(label);
+                    for (let idx = startIdx; idx < period.slots.length; idx++) {
+                        const s = period.slots[idx];
+                        if ((idx - startIdx) % step === 0) {
+                            adminDraftState.draftSet.add(s);
+                        } else if (!bookedBySlot[s]) {
+                            adminDraftState.draftSet.delete(s);
+                        }
+                    }
+                    syncAdminDraftUI();
+                    showToast(`${period.slots[startIdx]} を起点に「${labelText}」で選択しました`);
+                };
+
+                const gap10Btn = document.createElement('button');
+                gap10Btn.type = 'button';
+                gap10Btn.className = 'period-quick-btn interval';
+                gap10Btn.textContent = '10分空け';
+                gap10Btn.title = '選んだ枠（未選択なら先頭）を起点に1枠飛ばし（10分休憩）で選択';
+                gap10Btn.addEventListener('click', () => applyIntervalFromAnchor(2, '10分空け'));
+
+                const gap20Btn = document.createElement('button');
+                gap20Btn.type = 'button';
+                gap20Btn.className = 'period-quick-btn interval';
+                gap20Btn.textContent = '20分空け';
+                gap20Btn.title = '選んだ枠（未選択なら先頭）を起点に2枠飛ばし（20分休憩）で選択';
+                gap20Btn.addEventListener('click', () => applyIntervalFromAnchor(3, '20分空け'));
+
+                const allOffBtn = document.createElement('button');
+                allOffBtn.type = 'button';
+                allOffBtn.className = 'period-quick-btn';
+                allOffBtn.textContent = '全OFF';
+                allOffBtn.addEventListener('click', () => {
+                    const bookedInPeriod = period.slots.filter(s => bookedBySlot[s]);
+                    if (bookedInPeriod.length > 0) {
+                        if (!confirm(`${period.name}には既に予約済みの枠（${bookedInPeriod.join(', ')}）があります。\n本当にすべて解除しますか？`)) return;
+                    }
+                    period.slots.forEach(s => adminDraftState.draftSet.delete(s));
+                    delete adminDraftState.lastSelectedByPeriod[period.id];
+                    syncAdminDraftUI();
+                });
+
+                quickWrap.appendChild(allOnBtn);
+                quickWrap.appendChild(gap10Btn);
+                quickWrap.appendChild(gap20Btn);
+                quickWrap.appendChild(allOffBtn);
+                header.appendChild(quickWrap);
+            }
+
+            card.appendChild(header);
+
+            const grid = document.createElement('div');
+            grid.className = 'period-chips-grid';
+
+            period.slots.forEach(slot => {
+                const chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'slot-chip';
+                chip.dataset.slot = slot;
+                chip.disabled = !canEdit;
+
+                const bookers = bookedBySlot[slot];
+                if (bookers && bookers.length > 0) {
+                    chip.classList.add('has-booking');
+                    chip.title = `予約あり: ${bookers.join(', ')}`;
+                    chip.innerHTML = `${slot}<i class="fas fa-lock chip-lock"></i>`;
+                } else {
+                    chip.textContent = slot;
+                }
+
+                chip.addEventListener('click', () => {
+                    if (!canEdit) return;
+                    if (adminDraftState.draftSet.has(slot)) {
+                        if (bookers && bookers.length > 0) {
+                            if (!confirm(`${slot} には ${bookers.join(', ')} さんの予約が入っています。\n本当にこの枠を閉じますか？`)) return;
+                        }
+                        adminDraftState.draftSet.delete(slot);
+                        if (adminDraftState.lastSelectedByPeriod[period.id] === slot) {
+                            delete adminDraftState.lastSelectedByPeriod[period.id];
+                        }
+                    } else {
+                        adminDraftState.draftSet.add(slot);
+                        adminDraftState.lastSelectedByPeriod[period.id] = slot;
+                    }
+                    syncAdminDraftUI();
+                });
+
+                grid.appendChild(chip);
             });
-            adminTimeSlots.appendChild(gridContainer);
-        };
 
-        if (amSlots.length > 0) renderSlotGroup(amSlots, '午前 (AM)');
-        if (pmSlots.length > 0) renderSlotGroup(pmSlots, '午後 (PM)');
+            card.appendChild(grid);
+            adminTimeSlots.appendChild(card);
+        });
+
+        syncAdminDraftUI();
 
         // 2. Render Existing Reservations
         renderAdminReservationsList(dateStr);
@@ -2009,9 +2375,8 @@ document.addEventListener('DOMContentLoaded', () => {
         delBtn.addEventListener('click', (e) => {
             e.stopPropagation(); // Stop bubbling to standard click
             if (confirm(`【確認】\n${res.name} さんの予約を削除してもよろしいですか？\nこの操作は取り消せません。`)) {
-                deleteReservation(dateStr, index);
-                callback(); // Update List
-                renderCalendar(currentDate); // Refresh main cal
+                const targetKey = res.timestamp || (res.timeSlot + res.name);
+                deleteReservation(dateStr, targetKey, callback);
             }
         });
         return li;
@@ -2194,15 +2559,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 </div>
             `;
 
-            // Delete Event
+            // Delete Event (サーバー側 deleteOwner アクションで安全に削除)
             if (canDelete) {
                 const delBtn = li.querySelector('.owner-action-btn.delete');
                 if (delBtn) {
-                    delBtn.addEventListener('click', () => {
+                    delBtn.addEventListener('click', async () => {
                         if (confirm(`${owner.name} さんを削除してもよろしいですか？`)) {
-                            owners.splice(index, 1);
-                            saveOwners(owners);
-                            renderOwnerList();
+                            showSyncing('オーナーを削除中...');
+                            try {
+                                const res = await postActionToGas({ action: 'deleteOwner', deleteIndex: index });
+                                if (res && res.success) {
+                                    localStorage.setItem('miyamoto_owners', JSON.stringify(res.updatedOwners || []));
+                                    renderOwnerList();
+                                    showToast(`${owner.name} さんを削除しました`);
+                                } else {
+                                    alert('削除に失敗しました: ' + (res?.error || '不明なエラー'));
+                                }
+                            } catch (err) {
+                                alert('通信エラーのため削除できませんでした。');
+                            }
                         }
                     });
                 }
@@ -2229,7 +2604,12 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('ownerName').value = owner.name;
         document.getElementById('ownerStatus').value = owner.status;
         document.getElementById('ownerEmail').value = owner.email;
-        document.getElementById('ownerPassword').value = owner.password || '';
+        const ownerPwdInput = document.getElementById('ownerPassword');
+        if (ownerPwdInput) {
+            ownerPwdInput.value = '';
+            ownerPwdInput.required = false;
+            ownerPwdInput.placeholder = '変更する場合のみ入力（空欄で維持）';
+        }
         document.getElementById('ownerNotify').checked = owner.notify !== false;
 
         // Change UI to Edit Mode
@@ -2261,6 +2641,11 @@ document.addEventListener('DOMContentLoaded', () => {
         editingOwnerIndex = -1;
         addOwnerForm.reset();
         document.getElementById('ownerNotify').checked = true;
+        const ownerPwdInput = document.getElementById('ownerPassword');
+        if (ownerPwdInput) {
+            ownerPwdInput.required = true;
+            ownerPwdInput.placeholder = 'パスワード (ログイン用)';
+        }
 
         const submitBtn = addOwnerForm.querySelector('button[type="submit"]');
         submitBtn.textContent = '追加する';
@@ -2271,7 +2656,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     if (addOwnerForm) {
-        addOwnerForm.addEventListener('submit', (e) => {
+        addOwnerForm.addEventListener('submit', async (e) => {
             e.preventDefault();
 
             const name = document.getElementById('ownerName').value;
@@ -2280,37 +2665,45 @@ document.addEventListener('DOMContentLoaded', () => {
             const password = document.getElementById('ownerPassword').value;
             const notify = document.getElementById('ownerNotify').checked;
 
-            const owners = getOwners();
+            const isEditing = editingOwnerIndex >= 0;
+            const submitBtn = addOwnerForm.querySelector('button[type="submit"]');
+            const origText = submitBtn.textContent;
+            submitBtn.disabled = true;
+            submitBtn.textContent = '保存中...';
 
-            if (editingOwnerIndex >= 0) {
-                // UPDATE Existing
-                if (editingOwnerIndex < owners.length) {
-                    owners[editingOwnerIndex] = { name, status, email, password, notify };
-                    saveOwners(owners);
+            try {
+                const res = await postActionToGas({
+                    action: 'upsertOwner',
+                    editIndex: isEditing ? editingOwnerIndex : -1,
+                    owner: { name, status, email, password, notify }
+                });
 
-                    // If editing self, update the current session reference lightly
-                    if (currentAdminUser && currentAdminUser.name === owners[editingOwnerIndex].name) { // Heuristic check
-                        // If we track index, this would be safer. 
-                        // For now, just copy the props to ensure UI stays consistent until reload
-                        Object.assign(currentAdminUser, owners[editingOwnerIndex]);
-                        updateAdminUI(); // Name might have changed
+                if (res && res.success) {
+                    const updatedOwners = res.updatedOwners || [];
+                    localStorage.setItem('miyamoto_owners', JSON.stringify(updatedOwners));
+
+                    if (isEditing) {
+                        if (currentAdminUser && updatedOwners[editingOwnerIndex] && currentAdminUser.email === updatedOwners[editingOwnerIndex].email) {
+                            Object.assign(currentAdminUser, updatedOwners[editingOwnerIndex]);
+                            updateAdminUI();
+                        }
+                        alert(`${name} さんの情報を更新しました。`);
+                        cancelEditOwner();
+                    } else {
+                        addOwnerForm.reset();
+                        document.getElementById('ownerNotify').checked = true;
+                        alert(`${name} さんを追加しました。`);
                     }
-
-                    alert(`${name} さんの情報を更新しました。`);
+                    renderOwnerList();
+                } else {
+                    alert('保存に失敗しました: ' + (res?.error || '不明なエラー'));
                 }
-                cancelEditOwner(); // Exit edit mode
-            } else {
-                // CREATE New
-                const newOwner = { name, status, email, password, notify };
-                owners.push(newOwner);
-                saveOwners(owners);
-
-                addOwnerForm.reset();
-                document.getElementById('ownerNotify').checked = true;
-                alert(`${newOwner.name} さんを追加しました。\n初期パスワード: ${newOwner.password}`);
+            } catch (err) {
+                alert('通信エラーのため保存できませんでした。');
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = origText;
             }
-
-            renderOwnerList();
         });
     }
 
@@ -2355,36 +2748,32 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Daily Batch Apply Logic
+    // Daily Batch Apply Logic (間隔選択 ＋ 追加/上書きモード対応・ドラフトへ反映)
     if (dailyBatchApplyBtn) {
         dailyBatchApplyBtn.addEventListener('click', () => {
             const dateStr = adminDateTitle.dataset.date;
-            if (!dateStr) return;
+            if (!dateStr || !adminDraftState.canEdit) return;
 
-            const startIndex = parseInt(dailyBatchStartTime.value);
-            const endIndex = parseInt(dailyBatchEndTime.value);
+            const startIndex = parseInt(dailyBatchStartTime.value, 10);
+            const endIndex = parseInt(dailyBatchEndTime.value, 10);
+            const intervalStep = Math.max(1, parseInt(document.getElementById('dailyBatchInterval')?.value || '1', 10));
+            const mode = document.getElementById('dailyBatchMode')?.value || 'add';
 
             if (startIndex > endIndex) {
                 alert('終了時間は開始時間より後に設定してください。');
                 return;
             }
 
-            const openSlots = getOpenSlots();
-
-            // Overwrite: Create a fresh array for this date with exactly the specified range
-            const newRangeSlots = [];
-            for (let i = startIndex; i <= endIndex; i++) {
-                newRangeSlots.push(timeSlots[i]);
+            if (mode === 'overwrite') {
+                adminDraftState.draftSet = new Set();
             }
-            openSlots[dateStr] = newRangeSlots;
 
-            saveOpenSlots(openSlots);
+            for (let i = startIndex; i <= endIndex; i += intervalStep) {
+                adminDraftState.draftSet.add(timeSlots[i]);
+            }
 
-            // 1. Update UI immediately (Local)
-            renderCalendar(currentDate);
-            renderDashboard();
-            openAdminModal(new Date(dateStr), dateStr);
-            showToast('予約枠を更新しました');
+            syncAdminDraftUI();
+            showToast('範囲を選択しました。「この日の枠を保存」で確定してください');
         });
     }
 
@@ -2492,35 +2881,33 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            const openSlots = getOpenSlots();
+            const updatesMap = {};
+            const intervalStep = Math.max(1, parseInt(document.getElementById('batchInterval')?.value || '1', 10));
+            const mode = document.getElementById('batchMode')?.value || 'add';
+            const currentOpenSlots = getOpenSlots();
 
             // Iterate Dates
             for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) {
                 if (selectedDays.includes(d.getDay())) {
                     const dateStr = toLocalYMD(d);
 
-                    // Overwrite: Reset this date to exactly the specified range
-                    const newRangeSlots = [];
-                    for (let i = startIndex; i <= endIndex; i++) {
-                        newRangeSlots.push(timeSlots[i]);
+                    const slotSet = (mode === 'add')
+                        ? new Set((currentOpenSlots[dateStr] || []).map(s => String(s).split(' - ')[0].trim()))
+                        : new Set();
+
+                    for (let i = startIndex; i <= endIndex; i += intervalStep) {
+                        slotSet.add(timeSlots[i]);
                     }
-                    openSlots[dateStr] = newRangeSlots;
+                    updatesMap[dateStr] = Array.from(slotSet).sort();
                 }
             }
 
-            localStorage.setItem('miyamoto_open_slots', JSON.stringify(openSlots));
-
-            // 1. Update UI immediately and close modal
+            // 1. Update local & sync target dates safely in the background
+            saveOpenSlotsForDates(updatesMap);
             renderCalendar(currentDate);
             renderDashboard();
             batchRegistrationModal.classList.remove('show');
             showToast('一括更新を完了しました');
-
-            // 2. Sync to GAS in the background
-            pushDataToGas('open_slots', openSlots).catch(err => {
-                console.error('Background sync failed:', err);
-                if (syncDataBtn) syncDataBtn.classList.add('sync-error');
-            });
         });
     }
 
@@ -2576,10 +2963,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
+        const remarksEl = document.getElementById('remarks');
         const formData = {
             name: document.getElementById('name').value,
             studentId: document.getElementById('studentId').value,
-            // email: document.getElementById('email').value, // Duplicated in source, removed
             email: document.getElementById('email').value,
             format: document.getElementById('format').value,
             timeSlot: displayTimeRange,
@@ -2587,7 +2974,7 @@ document.addEventListener('DOMContentLoaded', () => {
             attendees: document.getElementById('attendees').value,
             additionalAttendees: additionalAttendees,
             privacyType: document.querySelector('input[name="privacyType"]:checked').value, // 'private' or 'open'
-            remarks: '',
+            remarks: remarksEl ? remarksEl.value.trim() : '',
             timestamp: new Date().toISOString(),
             rawSlots: neededSlots
         };
@@ -2766,7 +3153,15 @@ ${attendeesStr}
         const tsEl = document.getElementById('originalTimestamp');
         if (tsEl) tsEl.value = '';
         const dur = document.getElementById('duration');
-        if (dur) dur.disabled = false;
+        if (dur) {
+            dur.disabled = false;
+            Array.from(dur.options).forEach(opt => {
+                if (opt.dataset.tempEdit === 'true') opt.remove();
+                else opt.disabled = false;
+            });
+        }
+        const hintEl = document.getElementById('durationHint');
+        if (hintEl) hintEl.style.display = 'none';
 
         if (reservationForm) {
             const submitBtn = reservationForm.querySelector('.submit-btn');
@@ -2886,38 +3281,46 @@ ${attendeesStr}
         }
     });
 
-    // Password Login Submit
-    passwordForm.addEventListener('submit', (e) => {
+    // Password Login Submit (サーバー側 loginAdmin で安全に照合)
+    passwordForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const input = adminPasswordInput.value;
         const val = adminUserSelect.value;
-        let correctPassword = '';
-        let targetUser = null;
-
-        if (val === 'system') {
-            correctPassword = getStoredPassword();
-            targetUser = null;
-        } else {
-            const owners = getOwners();
-            const owner = owners[parseInt(val)];
-            // Fallback to default if no password set (legacy support)
-            correctPassword = owner.password || DEFAULT_PASSWORD;
-            targetUser = owner;
+        const loginBtn = document.getElementById('loginSubmitBtn') || passwordForm.querySelector('button[type="submit"]');
+        const origText = loginBtn ? loginBtn.textContent : 'ログイン';
+        if (loginBtn) {
+            loginBtn.disabled = true;
+            loginBtn.textContent = '認証中...';
         }
 
-        if (input === correctPassword) {
-            currentAdminUser = targetUser;
-            isAdminMode = true;
-            passwordModal.classList.remove('show');
-            updateAdminUI();
-            renderCalendar(currentDate);
-            renderDashboard();
-            const userName = currentAdminUser ? currentAdminUser.name : '管理者';
-            showToast(`${userName} としてログインしました。`);
-        } else {
-            alert('パスワードが違います。');
-            adminPasswordInput.value = '';
-            adminPasswordInput.focus();
+        try {
+            const result = await postActionToGas({
+                action: 'loginAdmin',
+                ownerKey: val,
+                password: input
+            });
+
+            if (result && result.success) {
+                currentAdminUser = result.owner || null;
+                isAdminMode = true;
+                passwordModal.classList.remove('show');
+                updateAdminUI();
+                renderCalendar(currentDate);
+                renderDashboard();
+                const userName = currentAdminUser ? currentAdminUser.name : 'システム管理者';
+                showToast(`${userName} としてログインしました。`);
+            } else {
+                alert(result?.error || 'パスワードが違います。');
+                adminPasswordInput.value = '';
+                adminPasswordInput.focus();
+            }
+        } catch (err) {
+            alert('サーバー通信エラーのため認証できませんでした。時間をおいて再度お試しください。');
+        } finally {
+            if (loginBtn) {
+                loginBtn.disabled = false;
+                loginBtn.textContent = origText;
+            }
         }
     });
 
@@ -2927,48 +3330,47 @@ ${attendeesStr}
         changePasswordModal.classList.add('show');
     });
 
-    // Change Password Submit
-    changePasswordForm.addEventListener('submit', (e) => {
+    // Change Password Submit (サーバー側 changeAdminPassword で安全に変更)
+    changePasswordForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const current = currentPasswordInput.value;
         const newPwd = newPasswordInput.value;
-
-        // Determine which password to check
-        let stored = '';
-        if (currentAdminUser) {
-            stored = currentAdminUser.password || DEFAULT_PASSWORD;
-        } else {
-            stored = getStoredPassword();
-        }
-
-        if (current !== stored) {
-            alert('現在のパスワードが間違っています。');
-            return;
-        }
 
         if (newPwd.length < 4) {
             alert('新しいパスワードは4文字以上にしてください。');
             return;
         }
 
-        // Save new password
-        if (currentAdminUser) {
-            const owners = getOwners();
-            // Find current user in the fresh list (by name/email or index if we tracked it completely, but index is tricky if deleted)
-            // Ideally we track index or ID. Since we don't have ID, match by name/email for now or better, store index in currentAdminUser temporarily
-            // For simplicity, let's look up by properties
-            const idx = owners.findIndex(o => o.name === currentAdminUser.name && o.email === currentAdminUser.email);
-            if (idx !== -1) {
-                owners[idx].password = newPwd;
-                saveOwners(owners);
-                currentAdminUser.password = newPwd; // Update session
-            }
-        } else {
-            setStoredPassword(newPwd);
+        const submitBtn = changePasswordForm.querySelector('button[type="submit"]');
+        const origText = submitBtn ? submitBtn.textContent : '変更する';
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = '変更中...';
         }
 
-        changePasswordModal.classList.remove('show');
-        showToast('パスワードを変更しました。');
+        try {
+            const result = await postActionToGas({
+                action: 'changeAdminPassword',
+                ownerName: currentAdminUser ? currentAdminUser.name : '',
+                ownerEmail: currentAdminUser ? currentAdminUser.email : '',
+                currentPassword: current,
+                newPassword: newPwd
+            });
+
+            if (result && result.success) {
+                changePasswordModal.classList.remove('show');
+                showToast('パスワードを変更しました。');
+            } else {
+                alert(result?.error || '現在のパスワードが間違っています。');
+            }
+        } catch (err) {
+            alert('通信エラーのためパスワードを変更できませんでした。');
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = origText;
+            }
+        }
     });
 
     const updateAdminUI = () => {
@@ -3156,8 +3558,16 @@ ${attendeesStr}
                             localStorage.setItem('miyamoto_users', JSON.stringify(result.updatedUsers));
                         }
 
-                        currentUserAccount = newUser;
-                        localStorage.setItem('miyamoto_current_user', JSON.stringify(newUser));
+                        const safeUser = result.user || {
+                            name: newUser.name,
+                            studentId: newUser.studentId,
+                            email: newUser.email,
+                            grade: newUser.grade,
+                            notify: newUser.notify,
+                            joinedAt: newUser.joinedAt
+                        };
+                        currentUserAccount = safeUser;
+                        localStorage.setItem('miyamoto_current_user', JSON.stringify(safeUser));
 
                         if (typeof accountModal !== 'undefined' && accountModal) {
                             accountModal.classList.remove('show');
@@ -3180,24 +3590,42 @@ ${attendeesStr}
     }
 
     if (loginForm) {
-        loginForm.addEventListener('submit', (e) => {
+        loginForm.addEventListener('submit', async (e) => {
             e.preventDefault();
-            const sid = document.getElementById('loginStudentId').value;
+            const sid = document.getElementById('loginStudentId').value.trim();
             const pwd = document.getElementById('loginPassword').value;
+            const submitBtn = loginForm.querySelector('button[type="submit"]') || loginForm.querySelector('.submit-btn');
+            const origText = submitBtn ? submitBtn.textContent : 'ログイン';
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = '認証中...';
+            }
 
-            const users = getUsers();
-            const user = users.find(u => u.studentId === sid && u.password === pwd);
+            try {
+                const result = await postActionToGas({
+                    action: 'loginUser',
+                    studentId: sid,
+                    password: pwd
+                });
 
-            if (user) {
-                currentUserAccount = user;
-                localStorage.setItem('miyamoto_current_user', JSON.stringify(user));
-                accountModal.classList.remove('show');
-                updateAccountUI();
-                renderCalendar(currentDate);
-                renderDashboard();
-                showToast(`ようこそ、${user.name} さん`);
-            } else {
-                alert('学籍番号またはパスワードが正しくありません。');
+                if (result && result.success && result.user) {
+                    currentUserAccount = result.user;
+                    localStorage.setItem('miyamoto_current_user', JSON.stringify(result.user));
+                    accountModal.classList.remove('show');
+                    updateAccountUI();
+                    renderCalendar(currentDate);
+                    renderDashboard();
+                    showToast(`ようこそ、${result.user.name} さん`);
+                } else {
+                    alert(result?.error || '学籍番号またはパスワードが正しくありません。');
+                }
+            } catch (err) {
+                alert('サーバー通信エラーのためログインできませんでした。');
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = origText;
+                }
             }
         });
     }
@@ -3241,57 +3669,66 @@ ${attendeesStr}
     }
 
     if (saveUserSettingsBtn) {
-        saveUserSettingsBtn.addEventListener('click', () => {
+        saveUserSettingsBtn.addEventListener('click', async () => {
             if (!currentUserAccount) return;
 
             const newEmail = editUserEmail ? editUserEmail.value.trim() : '';
             const currentPwd = editUserCurrentPwd ? editUserCurrentPwd.value : '';
             const newPwd = editUserNewPwd ? editUserNewPwd.value : '';
             const newNotify = userSettingsNotify ? userSettingsNotify.checked : true;
+            const editUserGrade = document.getElementById('editUserGrade');
+            const newGrade = editUserGrade ? editUserGrade.value : (currentUserAccount.grade || '');
 
             if (!newEmail) {
                 alert('メールアドレスを入力してください。');
                 return;
             }
 
-            // Check password change
             if (currentPwd || newPwd) {
-                if (currentPwd !== currentUserAccount.password) {
-                    alert('現在のパスワードが正しくありません。');
+                if (!currentPwd) {
+                    alert('現在のパスワードを入力してください。');
                     return;
                 }
                 if (!newPwd || newPwd.length < 4) {
                     alert('新しいパスワードは4文字以上で入力してください。');
                     return;
                 }
-                // Apply new password
-                currentUserAccount.password = newPwd;
             }
 
-            // Update other fields
-            currentUserAccount.email = newEmail;
-            currentUserAccount.notify = newNotify;
+            const origText = saveUserSettingsBtn.textContent;
+            saveUserSettingsBtn.disabled = true;
+            saveUserSettingsBtn.textContent = '保存中...';
 
-            const editUserGrade = document.getElementById('editUserGrade');
-            if (editUserGrade) {
-                currentUserAccount.grade = editUserGrade.value;
+            try {
+                const result = await postActionToGas({
+                    action: 'updateUserProfile',
+                    studentId: currentUserAccount.studentId,
+                    email: newEmail,
+                    grade: newGrade,
+                    notify: newNotify,
+                    currentPassword: currentPwd || undefined,
+                    newPassword: newPwd || undefined
+                });
+
+                if (result && result.success) {
+                    if (result.user) {
+                        currentUserAccount = result.user;
+                        localStorage.setItem('miyamoto_current_user', JSON.stringify(result.user));
+                    }
+                    if (result.updatedUsers) {
+                        localStorage.setItem('miyamoto_users', JSON.stringify(result.updatedUsers));
+                    }
+                    userSettingsModal.classList.remove('show');
+                    showToast('設定を保存しました');
+                } else {
+                    alert(result?.error || '設定の保存に失敗しました。');
+                }
+            } catch (err) {
+                alert('サーバー通信エラーのため設定を保存できませんでした。');
+            } finally {
+                saveUserSettingsBtn.disabled = false;
+                saveUserSettingsBtn.textContent = origText;
             }
-
-            // Update in User List
-            const users = getUsers();
-            const idx = users.findIndex(u => u.studentId === currentUserAccount.studentId);
-            if (idx !== -1) {
-                users[idx] = currentUserAccount; // Update entire object
-                saveUsers(users);
-
-                // Sync to GAS (Background)
-                pushDataToGas('users', users);
-            }
-
-            // Update Session
-            localStorage.setItem('miyamoto_current_user', JSON.stringify(currentUserAccount));
-            userSettingsModal.classList.remove('show');
-            showToast('設定を保存しました');
         });
     }
 
@@ -3613,10 +4050,11 @@ ${attendeesStr}
 
     // Manual Sync Button
     if (syncDataBtn) {
-        syncDataBtn.addEventListener('click', () => {
-            syncDataWithGas().then(() => {
+        syncDataBtn.addEventListener('click', async () => {
+            const ok = await syncDataWithGas(false);
+            if (ok) {
                 showToast('データを最新の状態に更新しました');
-            });
+            }
         });
     }
 
@@ -4222,6 +4660,195 @@ ${attendeesStr}
     if (sidebarAllReservationsBtn) {
         sidebarAllReservationsBtn.addEventListener('click', () => {
             if (allReservationsBtn) allReservationsBtn.click();
+        });
+    }
+
+    // --- Usage Summary Modal Logic (Admin) ---
+    const sidebarUsageSummaryBtn = document.getElementById('sidebarUsageSummaryBtn');
+    const usageSummaryModal = document.getElementById('usageSummaryModal');
+    const usageSummaryBody = document.getElementById('usageSummaryBody');
+
+    const renderUsageSummary = () => {
+        if (!usageSummaryBody) return;
+        const reservations = getReservations();
+        const openSlotsMap = getOpenSlots();
+
+        const allDateSet = new Set([...Object.keys(openSlotsMap), ...Object.keys(reservations)]);
+        const monthlyStats = {}; // "YYYY-MM" -> { openDays, openSlots, bookings, usedSlots }
+
+        let totalOpenDays = 0;
+        let totalOpenSlots = 0;
+        let totalBookings = 0;
+        let totalUsedSlots = 0;
+
+        const formatCounts = { presential: 0, remote: 0 };
+        const typeCounts = { research: 0, report: 0, other: 0 };
+        const studentCounts = {}; // studentId -> { name, count }
+
+        allDateSet.forEach(dateStr => {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return;
+            const ym = dateStr.substring(0, 7);
+            if (!monthlyStats[ym]) {
+                monthlyStats[ym] = { openDays: 0, openSlots: 0, bookings: 0, usedSlots: 0 };
+            }
+
+            const dayOpen = Array.isArray(openSlotsMap[dateStr]) ? openSlotsMap[dateStr] : [];
+            const dayRes = Array.isArray(reservations[dateStr]) ? reservations[dateStr] : [];
+
+            if (dayOpen.length > 0) {
+                monthlyStats[ym].openDays++;
+                monthlyStats[ym].openSlots += dayOpen.length;
+                totalOpenDays++;
+                totalOpenSlots += dayOpen.length;
+            }
+
+            if (dayRes.length > 0) {
+                const uniqueMap = {};
+                const slotSet = new Set();
+                dayRes.forEach(r => {
+                    const key = r.timestamp || (r.timeSlot + r.name);
+                    if (!uniqueMap[key]) uniqueMap[key] = r;
+                    slotSet.add(String(r.timeSlot).split(' - ')[0]);
+                });
+
+                const uniqueList = Object.values(uniqueMap);
+                monthlyStats[ym].bookings += uniqueList.length;
+                monthlyStats[ym].usedSlots += slotSet.size;
+                totalBookings += uniqueList.length;
+                totalUsedSlots += slotSet.size;
+
+                uniqueList.forEach(r => {
+                    if (r.format === 'remote') formatCounts.remote++;
+                    else formatCounts.presential++;
+
+                    if (r.type === 'research') typeCounts.research++;
+                    else if (r.type === 'report') typeCounts.report++;
+                    else typeCounts.other++;
+
+                    const sid = String(r.studentId || r.name || '不明');
+                    if (!studentCounts[sid]) studentCounts[sid] = { name: r.name || sid, count: 0 };
+                    studentCounts[sid].count++;
+                });
+            }
+        });
+
+        const totalUtilRate = totalOpenSlots > 0 ? Math.min(100, Math.round((totalUsedSlots / totalOpenSlots) * 100)) : 0;
+        const sortedMonths = Object.keys(monthlyStats).sort().reverse();
+        const topStudents = Object.values(studentCounts).sort((a, b) => b.count - a.count).slice(0, 8);
+
+        let monthRowsHtml = '';
+        if (sortedMonths.length === 0) {
+            monthRowsHtml = '<tr><td colspan="6" style="text-align:center; color:#a0aec0; padding:1rem;">データがありません</td></tr>';
+        } else {
+            sortedMonths.forEach(ym => {
+                const m = monthlyStats[ym];
+                const rate = m.openSlots > 0 ? Math.min(100, Math.round((m.usedSlots / m.openSlots) * 100)) : 0;
+                const [y, mo] = ym.split('-');
+                monthRowsHtml += `
+                    <tr class="clickable-month-row" data-year="${parseInt(y, 10)}" data-month="${parseInt(mo, 10) - 1}" title="クリックしてこの月のカレンダーを表示">
+                        <td style="font-weight:700; color:var(--color-primary);">${y}年${parseInt(mo, 10)}月 <i class="fas fa-external-link-alt" style="font-size:0.7rem; color:#a0aec0; margin-left:4px;"></i></td>
+                        <td>${m.openDays}日</td>
+                        <td>${m.openSlots}枠</td>
+                        <td style="font-weight:700;">${m.bookings}件</td>
+                        <td>${m.usedSlots}枠</td>
+                        <td>
+                            <span style="font-weight:700;">${rate}%</span>
+                            <span class="utilization-bar"><span class="utilization-bar-fill" style="width:${rate}%;"></span></span>
+                        </td>
+                    </tr>
+                `;
+            });
+        }
+
+        const topStudentsHtml = topStudents.length > 0
+            ? topStudents.map((s, idx) => `
+                <div class="breakdown-row">
+                    <span>${idx + 1}. ${escapeHtml(s.name)}</span>
+                    <strong>${s.count}件</strong>
+                </div>
+            `).join('')
+            : '<div style="color:#a0aec0; font-size:0.8rem;">予約データがありません</div>';
+
+        usageSummaryBody.innerHTML = `
+            <div class="summary-kpi-grid">
+                <div class="summary-kpi-card">
+                    <div class="kpi-label">累計 枠開放日数</div>
+                    <div class="kpi-value">${totalOpenDays}<span style="font-size:0.85rem;">日</span></div>
+                </div>
+                <div class="summary-kpi-card">
+                    <div class="kpi-label">累計 開放枠数</div>
+                    <div class="kpi-value">${totalOpenSlots}<span style="font-size:0.85rem;">枠</span></div>
+                    <div class="kpi-sub">約 ${Math.round((totalOpenSlots * 10) / 60 * 10) / 10} 時間分</div>
+                </div>
+                <div class="summary-kpi-card">
+                    <div class="kpi-label">累計 予約件数</div>
+                    <div class="kpi-value">${totalBookings}<span style="font-size:0.85rem;">件</span></div>
+                    <div class="kpi-sub">利用枠 ${totalUsedSlots}枠</div>
+                </div>
+                <div class="summary-kpi-card">
+                    <div class="kpi-label">平均 枠利用率</div>
+                    <div class="kpi-value">${totalUtilRate}<span style="font-size:0.85rem;">%</span></div>
+                    <div class="kpi-sub">${totalUsedSlots} / ${totalOpenSlots}枠</div>
+                </div>
+            </div>
+
+            <div class="summary-section-title">月別の枠開放・利用実績 <span style="font-weight:normal; font-size:0.78rem; color:#718096;">（行をクリックするとその月のカレンダーへ移動します）</span></div>
+            <div class="summary-table-wrap">
+                <table class="summary-table">
+                    <thead>
+                        <tr>
+                            <th>対象月</th>
+                            <th>開放日数</th>
+                            <th>開放枠</th>
+                            <th>予約件数</th>
+                            <th>利用枠</th>
+                            <th>利用率</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${monthRowsHtml}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="summary-section-title">予約の内訳</div>
+            <div class="summary-breakdown-grid">
+                <div class="summary-breakdown-card">
+                    <h5><i class="fas fa-comments"></i> 面談内容別</h5>
+                    <div class="breakdown-row"><span>研究相談</span><strong>${typeCounts.research}件</strong></div>
+                    <div class="breakdown-row"><span>進捗報告</span><strong>${typeCounts.report}件</strong></div>
+                    <div class="breakdown-row"><span>その他</span><strong>${typeCounts.other}件</strong></div>
+                </div>
+                <div class="summary-breakdown-card">
+                    <h5><i class="fas fa-video"></i> 形式別</h5>
+                    <div class="breakdown-row"><span>対面</span><strong>${formatCounts.presential}件</strong></div>
+                    <div class="breakdown-row"><span>リモート</span><strong>${formatCounts.remote}件</strong></div>
+                </div>
+                <div class="summary-breakdown-card">
+                    <h5><i class="fas fa-user-graduate"></i> 利用回数 上位学生</h5>
+                    ${topStudentsHtml}
+                </div>
+            </div>
+        `;
+
+        // 月クリックでその月のカレンダーへジャンプ
+        usageSummaryBody.querySelectorAll('.clickable-month-row').forEach(row => {
+            row.addEventListener('click', () => {
+                const y = parseInt(row.dataset.year, 10);
+                const m = parseInt(row.dataset.month, 10);
+                if (!isNaN(y) && !isNaN(m)) {
+                    currentDate = new Date(y, m, 1);
+                    renderCalendar(currentDate);
+                    if (usageSummaryModal) usageSummaryModal.classList.remove('show');
+                }
+            });
+        });
+    };
+
+    if (sidebarUsageSummaryBtn) {
+        sidebarUsageSummaryBtn.addEventListener('click', () => {
+            renderUsageSummary();
+            if (usageSummaryModal) usageSummaryModal.classList.add('show');
         });
     }
 

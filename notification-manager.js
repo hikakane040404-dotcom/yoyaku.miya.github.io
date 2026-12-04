@@ -109,7 +109,7 @@ class NotificationManager {
             }
 
             // Get GAS API URL from main script
-            const GAS_API_URL = localStorage.getItem('miyamoto_gas_url') ||
+            const GAS_API_URL = window.MIYAMOTO_GAS_API_URL || localStorage.getItem('miyamoto_gas_url') ||
                 'https://script.google.com/macros/s/AKfycbwRGv_X62H4NIMDvW_GLW9Efi7RGFbRm-DRqwrIcoZojmkxoChSaghR5Ma4D9CrC47aJQ/exec';
 
             const response = await fetch(GAS_API_URL, {
@@ -248,7 +248,7 @@ class NotificationManager {
                 return;
             }
 
-            const GAS_API_URL = localStorage.getItem('miyamoto_gas_url') ||
+            const GAS_API_URL = window.MIYAMOTO_GAS_API_URL || localStorage.getItem('miyamoto_gas_url') ||
                 'https://script.google.com/macros/s/AKfycbwRGv_X62H4NIMDvW_GLW9Efi7RGFbRm-DRqwrIcoZojmkxoChSaghR5Ma4D9CrC47aJQ/exec';
 
             await fetch(GAS_API_URL, {
