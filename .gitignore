@@ -1,0 +1,27 @@
+# OS generated files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE and Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Project specific
+node_modules/
+.env
+.env.*
+*.log
+
+# Firebase / Google Cloud secrets (NEVER commit)
+*firebase-adminsdk*.json
+*service-account*.json
+serviceAccountKey.json
+
+# Build outputs
+dist/
+build/
+bin/
+obj/

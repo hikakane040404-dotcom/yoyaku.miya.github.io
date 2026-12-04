@@ -108,7 +108,12 @@ class NotificationManager {
                 return;
             }
 
-            // Get GAS API URL from main script
+            // Firestore モード時は Firestore にも保存
+            if (window.MiyamotoApp && window.MiyamotoApp.isFirestoreBackend && window.MiyamotoApp.isFirestoreBackend() && window.MiyamotoApp.firebaseDb) {
+                await window.MiyamotoApp.firebaseDb.saveFcmToken(token).catch(e => console.warn('Firestore FCM save skipped:', e));
+            }
+
+            // Also save to GAS for backward-compatible reminders
             const GAS_API_URL = window.MIYAMOTO_GAS_API_URL || localStorage.getItem('miyamoto_gas_url') ||
                 'https://script.google.com/macros/s/AKfycbwRGv_X62H4NIMDvW_GLW9Efi7RGFbRm-DRqwrIcoZojmkxoChSaghR5Ma4D9CrC47aJQ/exec';
 
@@ -246,6 +251,10 @@ class NotificationManager {
 
             if (!currentUser || !currentUser.studentId) {
                 return;
+            }
+
+            if (window.MiyamotoApp && window.MiyamotoApp.isFirestoreBackend && window.MiyamotoApp.isFirestoreBackend() && window.MiyamotoApp.firebaseDb) {
+                await window.MiyamotoApp.firebaseDb.deleteFcmToken(token).catch(e => console.warn('Firestore FCM delete skipped:', e));
             }
 
             const GAS_API_URL = window.MIYAMOTO_GAS_API_URL || localStorage.getItem('miyamoto_gas_url') ||

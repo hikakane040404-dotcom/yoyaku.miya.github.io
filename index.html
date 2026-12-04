@@ -19,9 +19,18 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
-    <!-- Firebase SDK -->
+    <!-- Firebase SDK (App + Firestore + Auth) -->
     <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/12.8.0/firebase-app.js";
+        import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/12.8.0/firebase-app.js";
+        import {
+            getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc,
+            onSnapshot, runTransaction, writeBatch, arrayUnion, arrayRemove, serverTimestamp
+        } from "https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore.js";
+        import {
+            getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut,
+            onAuthStateChanged, sendPasswordResetEmail, updatePassword,
+            EmailAuthProvider, reauthenticateWithCredential, deleteUser
+        } from "https://www.gstatic.com/firebasejs/12.8.0/firebase-auth.js";
 
         const firebaseConfig = {
             apiKey: "AIzaSyAZQSIHvjllGZ1Dlsf8lquHLY_27HWLXOM",
@@ -33,7 +42,28 @@
         };
 
         const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+        auth.languageCode = 'ja';
+
         window.firebaseApp = app;
+        window.FirebaseSDK = {
+            app,
+            firebaseConfig,
+            db,
+            auth,
+            firestore: {
+                collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc,
+                onSnapshot, runTransaction, writeBatch, arrayUnion, arrayRemove, serverTimestamp
+            },
+            authApi: {
+                initializeApp, deleteApp, getAuth,
+                signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut,
+                onAuthStateChanged, sendPasswordResetEmail, updatePassword,
+                EmailAuthProvider, reauthenticateWithCredential, deleteUser
+            }
+        };
+        window.dispatchEvent(new CustomEvent('firebase-sdk-ready'));
     </script>
     <script src="notification-manager.js"></script>
 </head>
@@ -214,6 +244,7 @@
                         <!-- Hidden fields for Edit Mode -->
                         <input type="hidden" id="editMode" name="editMode" value="false">
                         <input type="hidden" id="originalTimestamp" name="originalTimestamp">
+                        <input type="hidden" id="originalResId" name="originalResId">
                     </div>
                     <div class="form-group">
                         <label for="duration">所要時間</label>
@@ -338,12 +369,16 @@
                 <button class="close-btn closeModal"><i class="fas fa-times"></i></button>
             </div>
             <form id="passwordForm">
-                <div class="form-group">
+                <div class="form-group" id="adminUserSelectGroup">
                     <label for="adminUserSelect">ログインユーザー</label>
                     <select id="adminUserSelect"
                         style="width: 100%; padding: 0.8rem; border: 1px solid var(--color-border); border-radius: 8px; margin-bottom: 1rem;">
                         <!-- Options generated dynamically -->
                     </select>
+                </div>
+                <div class="form-group" id="adminEmailGroup" style="display: none;">
+                    <label for="adminEmailInput">管理者メールアドレス</label>
+                    <input type="email" id="adminEmailInput" placeholder="faculty@university.ac.jp">
                 </div>
                 <div class="form-group">
                     <label for="adminPassword">パスワードを入力してください</label>
@@ -351,6 +386,11 @@
                 </div>
                 <div class="actions">
                     <button type="submit" class="submit-btn" id="loginSubmitBtn">ログイン</button>
+                </div>
+                <div id="adminResetLinkWrap" style="text-align: center; margin-top: 0.9rem; display: none;">
+                    <button type="button" id="adminPasswordResetBtn" class="text-btn" style="font-size: 0.85rem; color: #3182ce;">
+                        パスワードを忘れた方はこちら（再設定メール送信）
+                    </button>
                 </div>
             </form>
         </div>
@@ -477,17 +517,50 @@
 
             <!-- Login View -->
             <div id="loginView">
+                <div id="loginMethodSwitch" style="display: flex; gap: 6px; margin-bottom: 1rem; background: #edf2f7; padding: 4px; border-radius: 8px;">
+                    <button type="button" id="loginMethodStudentId" class="login-method-btn active"
+                        style="flex: 1; padding: 0.45rem; border: none; border-radius: 6px; font-size: 0.85rem; font-weight: 600; cursor: pointer; background: #fff; color: var(--color-primary); box-shadow: 0 1px 2px rgba(0,0,0,0.08);">
+                        学籍番号でログイン
+                    </button>
+                    <button type="button" id="loginMethodEmail" class="login-method-btn"
+                        style="flex: 1; padding: 0.45rem; border: none; border-radius: 6px; font-size: 0.85rem; font-weight: 600; cursor: pointer; background: transparent; color: #4a5568;">
+                        メールアドレスでログイン
+                    </button>
+                </div>
                 <form id="loginForm">
                     <div class="form-group">
-                        <label for="loginStudentId">学籍番号</label>
-                        <input type="text" id="loginStudentId" required placeholder="00X0000">
+                        <label id="loginStudentIdLabel" for="loginStudentId">学籍番号</label>
+                        <input type="text" id="loginStudentId" required placeholder="00X0000" autocomplete="username">
                     </div>
                     <div class="form-group">
                         <label for="loginPassword">パスワード</label>
-                        <input type="password" id="loginPassword" required>
+                        <input type="password" id="loginPassword" required autocomplete="current-password">
                     </div>
                     <div class="actions">
                         <button type="submit" class="submit-btn">ログイン</button>
+                    </div>
+                    <div style="text-align: center; margin-top: 0.9rem;">
+                        <button type="button" id="openPasswordResetBtn" class="text-btn" style="font-size: 0.85rem; color: #3182ce;">
+                            パスワードを忘れた方はこちら
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Password Reset View -->
+            <div id="passwordResetView" style="display: none;">
+                <p style="font-size: 0.9rem; color: #4a5568; margin-bottom: 1rem; line-height: 1.6;">
+                    登録時の<strong>メールアドレス</strong>（または<strong>学籍番号</strong>）を入力してください。<br>
+                    パスワード再設定用のリンクをメールでお送りします。
+                </p>
+                <form id="passwordResetForm">
+                    <div class="form-group">
+                        <label for="resetIdentifierInput">メールアドレス または 学籍番号</label>
+                        <input type="text" id="resetIdentifierInput" required placeholder="student@university.ac.jp または 00X0000">
+                    </div>
+                    <div class="actions" style="display: flex; gap: 0.75rem;">
+                        <button type="button" id="backToLoginBtn" class="text-btn" style="flex: 1; border: 1px solid #cbd5e0; border-radius: 8px; padding: 0.7rem;">戻る</button>
+                        <button type="submit" class="submit-btn" style="flex: 2;">再設定メールを送信</button>
                     </div>
                 </form>
             </div>
@@ -520,8 +593,8 @@
                         <input type="email" id="regEmail" required placeholder="student@university.ac.jp">
                     </div>
                     <div class="form-group">
-                        <label for="regPassword">パスワード</label>
-                        <input type="password" id="regPassword" required minlength="4">
+                        <label for="regPassword">パスワード <span style="font-size:0.8rem; font-weight:normal; color:#718096;">(6文字以上)</span></label>
+                        <input type="password" id="regPassword" required minlength="6" placeholder="6文字以上">
                     </div>
                     <div class="form-group"
                         style="display: flex; align-items: center; gap: 0.5rem; margin-top: -0.25rem; margin-bottom: 1.25rem;">
@@ -585,7 +658,7 @@
                     </div>
                     <div class="form-group">
                         <label for="editUserNewPwd">新しいパスワード</label>
-                        <input type="password" id="editUserNewPwd" minlength="4" placeholder="4文字以上">
+                        <input type="password" id="editUserNewPwd" minlength="6" placeholder="6文字以上">
                     </div>
                 </div>
             </div>
@@ -791,7 +864,7 @@
 
     <div id="systemInfoFooter"
         style="text-align: center; margin-top: 2rem; padding: 1rem; color: #cbd5e0; font-size: 0.75rem;">
-        System v2.0 | Connected to: <span id="connectedServerId">Checking...</span>
+        System v3.0 (Firestore Realtime) | Connected to: <span id="connectedServerId">Checking...</span>
     </div>
 
     <!-- User Management Modal (Admin) -->
@@ -968,7 +1041,18 @@
         </div>
     </div>
 
-    <script src="script.js?v=4.4"></script>
+    <!-- Modular Application Scripts (file:// direct-open & GitHub Pages compatible) -->
+    <script src="js/config.js?v=2.2"></script>
+    <script src="js/utils.js?v=2.2"></script>
+    <script src="js/store.js?v=2.2"></script>
+    <script src="js/firebase-db.js?v=2.2"></script>
+    <script src="js/api.js?v=2.2"></script>
+    <script src="js/calendar.js?v=2.2"></script>
+    <script src="js/booking.js?v=2.2"></script>
+    <script src="js/auth.js?v=2.2"></script>
+    <script src="js/admin.js?v=2.2"></script>
+    <script src="js/summary.js?v=2.2"></script>
+    <script src="js/main.js?v=2.2"></script>
 </body>
 
 </html>
