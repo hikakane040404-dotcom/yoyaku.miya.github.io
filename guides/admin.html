@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>管理者操作ガイド（機能マニュアル）｜宮本研面談予約システム</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="guide.css?v=1.9">
+</head>
+<body>
+    <header class="guide-topbar">
+        <div class="guide-topbar-inner">
+            <div class="guide-brand">
+                <span class="guide-badge admin">管理者向け ①</span>
+                <h1>管理者操作ガイド（機能マニュアル）</h1>
+            </div>
+            <div class="guide-nav-actions">
+                <a href="admin.html" class="guide-nav-link active"><i class="fas fa-book"></i> 操作ガイド</a>
+                <a href="architecture.html" class="guide-nav-link"><i class="fas fa-server"></i> 仕組み・技術解説</a>
+                <a href="student.html" class="guide-nav-link"><i class="fas fa-user-graduate"></i> 学生ガイド</a>
+                <button type="button" class="guide-nav-link" onclick="window.print()"><i class="fas fa-print"></i> 印刷</button>
+                <a href="../index.html" class="guide-nav-link"><i class="fas fa-arrow-left"></i> システムへ戻る</a>
+            </div>
+        </div>
+    </header>
+
+    <div class="guide-layout">
+        <aside class="guide-toc">
+            <div class="guide-toc-title">目次</div>
+            <ul>
+                <li><a href="#sec-map">はじめに：画面マップ</a></li>
+                <li><a href="#sec-login">1. 管理者ログイン</a></li>
+                <li><a href="#sec-slots">2. 予約枠・タグ設定</a></li>
+                <li><a href="#sec-tag-rules">3. タグと学生画面連動</a></li>
+                <li><a href="#sec-batch">4. 期間指定の一括登録</a></li>
+                <li><a href="#sec-events">5. イベント・用途カラー</a></li>
+                <li><a href="#sec-memos">6. 予約確認・議事録メモ</a></li>
+                <li><a href="#sec-analytics">7. 統計・履歴・各種管理</a></li>
+            </ul>
+        </aside>
+
+        <article class="guide-article">
+            <div class="guide-hero">
+                <h2><i class="fas fa-tools" style="color:#475569; margin-right:8px;"></i>管理者操作ガイド（機能マニュアル）</h2>
+                <div class="guide-meta">
+                    <span>最終更新：2026-12-07</span>
+                    <span>対象：教員・システム管理者・TA</span>
+                    <span>技術仕様は「<a href="architecture.html" style="color:#2b6cb0;">仕組み・技術解説</a>」を参照</span>
+                </div>
+            </div>
+
+            <!-- 管理画面の全体マップと早見表 -->
+            <section id="sec-map" class="guide-section">
+                <h3>管理画面の全体マップと早見表</h3>
+                <p>管理者モードを ON にすると、画面上の <strong>4か所</strong> からすべての管理機能へアクセスできます。</p>
+
+                <div class="visual-diagram-box">
+                    <div class="admin-screen-map" aria-hidden="true">
+                        <div class="asm-header">
+                            <span>宮本研 面談予約システム</span>
+                            <span style="font-weight:500; opacity:0.9;">？ 使い方・FAQ / ログイン・設定</span>
+                        </div>
+                        <div class="asm-body">
+                            <!-- ① 左サイドバー -->
+                            <div class="asm-zone z1">
+                                <div class="asm-zone-title"><span class="asm-num n1">1</span>左サイドバー（クイック）</div>
+                                <div class="asm-quick-grid">
+                                    <div class="asm-btn">イベント作成</div>
+                                    <div class="asm-btn">利用サマリー</div>
+                                    <div class="asm-btn">学生・履歴</div>
+                                    <div class="asm-btn">全予約一覧</div>
+                                    <div class="asm-btn full">過去データの整理</div>
+                                </div>
+                                <div style="margin-top:6px; padding-top:5px; border-top:1px dashed #cbd5e0; font-size:0.65rem; color:#64748b;">
+                                    ・今後のイベント（2件＋展開）<br>
+                                    ・今日 / 今週の予約ピックアップ
+                                </div>
+                            </div>
+
+                            <!-- 右側メインエリア -->
+                            <div style="display:flex; flex-direction:column; gap:0.55rem;">
+                                <!-- ② 上部ツールバー -->
+                                <div class="asm-zone z2">
+                                    <div class="asm-zone-title"><span class="asm-num n2">2</span>カレンダー上部ツールバー</div>
+                                    <div class="asm-toolbar">
+                                        <span class="asm-tool-chip">管理者モード: ON</span>
+                                        <span class="asm-tool-chip">全予約</span>
+                                        <span class="asm-tool-chip">一括登録</span>
+                                        <span class="asm-tool-chip warm">イベント作成</span>
+                                        <span class="asm-tool-chip" style="border-color:#475569; color:#0f172a; background:#f1f5f9;">④ 管理メニュー</span>
+                                    </div>
+                                </div>
+
+                                <!-- ③ カレンダー日付セル -->
+                                <div class="asm-zone z3">
+                                    <div class="asm-zone-title"><span class="asm-num n3">3</span>カレンダーの日付セルをクリック</div>
+                                    <div class="asm-cal-mini">
+                                        <div class="asm-cal-day past">
+                                            <div style="font-weight:700;">過去日</div>
+                                            <div style="background:#e6f0fa; color:#2c5282; padding:1px 3px; border-radius:3px; margin-top:2px;">予約 3件</div>
+                                        </div>
+                                        <div class="asm-cal-day" style="border-color:#2563eb; background:#f8fbff;">
+                                            <div style="font-weight:700; color:#1e40af;">今日以降（クリック）</div>
+                                            <div style="background:#dcfce7; color:#166534; padding:1px 3px; border-radius:3px; margin-top:2px;">面談 残6枠</div>
+                                            <div style="background:#d45a28; color:#fff; padding:1px 4px; border-radius:3px; margin-top:2px;">研究WS &rsaquo;</div>
+                                        </div>
+                                        <div class="asm-cal-day">
+                                            <div style="font-weight:700;">開く画面</div>
+                                            <div style="color:#475569; margin-top:2px; line-height:1.35;">日別設定（3タブ）<br>枠・予約・イベント</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="asm-legend-grid">
+                        <div class="asm-legend-card"><span class="asm-num n1" style="margin-right:4px;">1</span><strong>左サイドバー：</strong>日常でよく使う5機能へ1クリックで移動</div>
+                        <div class="asm-legend-card"><span class="asm-num n2" style="margin-right:4px;">2</span><strong>上部ツールバー：</strong>一括登録や「管理メニュー」を開く入口</div>
+                        <div class="asm-legend-card"><span class="asm-num n3" style="margin-right:4px;">3</span><strong>カレンダー日付：</strong>その日の枠開放・タグ・予約・イベントを管理</div>
+                        <div class="asm-legend-card"><span class="asm-num n4" style="margin-right:4px;">4</span><strong>管理メニュー内：</strong>オーナー管理／学生管理／PW変更／ガイド集</div>
+                    </div>
+                </div>
+
+                <h4>やりたいこと別・操作場所の早見表</h4>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>やりたいこと</th>
+                                <th>どこを開くか</th>
+                                <th>詳しい手順</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>特定の日だけ面談枠を開放・タグ付けする</td>
+                                <td><span class="asm-num n3">3</span> <strong>カレンダーの日付をクリック</strong> →「予約枠・タグ」タブ</td>
+                                <td><a href="#sec-slots" class="goal-jump-link">手順を見る &rsaquo;</a></td>
+                            </tr>
+                            <tr>
+                                <td>毎週の定例枠を期間指定でまとめて開放する</td>
+                                <td><span class="asm-num n2">2</span> 上部ツールバー <strong>「一括登録」</strong></td>
+                                <td><a href="#sec-batch" class="goal-jump-link">手順を見る &rsaquo;</a></td>
+                            </tr>
+                            <tr>
+                                <td>WS・ゼミを告知する／チラシPDFを添付する</td>
+                                <td><span class="asm-num n1">1</span> 左サイドバー（または上部）<strong>「イベント作成」</strong></td>
+                                <td><a href="#sec-events" class="goal-jump-link">手順を見る &rsaquo;</a></td>
+                            </tr>
+                            <tr>
+                                <td>イベントの色〇・用途名（WS等）を登録・変更する</td>
+                                <td>イベント作成画面 <strong>「用途を登録・編集」</strong></td>
+                                <td><a href="#sec-events" class="goal-jump-link">手順を見る &rsaquo;</a></td>
+                            </tr>
+                            <tr>
+                                <td>面談の共有議事録・教員用非公開メモを書く</td>
+                                <td>任意の予約をクリック → <strong>予約詳細モーダル</strong></td>
+                                <td><a href="#sec-memos" class="goal-jump-link">手順を見る &rsaquo;</a></td>
+                            </tr>
+                            <tr>
+                                <td>月ごとの利用率や学生別の面談履歴を見る</td>
+                                <td><span class="asm-num n1">1</span> 左サイドバー <strong>「利用サマリー」「学生・履歴」</strong></td>
+                                <td><a href="#sec-analytics" class="goal-jump-link">手順を見る &rsaquo;</a></td>
+                            </tr>
+                            <tr>
+                                <td>管理者を追加／学生削除／パスワードを変更する</td>
+                                <td><span class="asm-num n4">4</span> 上部 <strong>「管理メニュー」</strong> 内</td>
+                                <td><a href="#sec-analytics" class="goal-jump-link">手順を見る &rsaquo;</a></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- 1. 管理者ログイン -->
+            <section id="sec-login" class="guide-section">
+                <h3>1. 管理者モードへの切り替え（ログイン）</h3>
+                <div class="step-cards">
+                    <div class="step-card"><span class="step-num">1</span><span>カレンダー右上の <strong>「管理者モード: OFF」</strong> をクリックします。</span></div>
+                    <div class="step-card"><span class="step-num">2</span><span>プルダウンから自分の管理者アカウントを選び、パスワードを入力してログインします。<br><small style="color:#64748b;">※ パスワードを忘れた場合は、画面下部のリンクから再設定メールを送信できます。</small></span></div>
+                </div>
+                <div class="callout info">
+                    <div class="note-grid">
+                        <div class="note-item"><span class="note-tag">セッション分離</span><span>管理者ログインと学生ログインは分離されており、誤って学生側へログインされません。</span></div>
+                        <div class="note-item"><span class="note-tag">モード終了</span><span>作業後はカレンダー右上の <strong>「管理者モード: ON」</strong> を押して OFF に戻せます。</span></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. 日別の予約枠＆時間枠タグ設定 -->
+            <section id="sec-slots" class="guide-section">
+                <h3>2. 予約枠の開放 ＆ 時間枠タグ設定（日別・3タブ画面）</h3>
+                <p>カレンダーの日付をクリックすると、高さ固定の <strong>3タブ画面</strong> が開きます。タブを切り替えても画面位置が動かずスムーズに操作できます。</p>
+
+                <div class="visual-diagram-box">
+                    <div class="mock-admin-modal" aria-hidden="true">
+                        <div class="mock-tabs-bar">
+                            <div class="mock-tab active"><i class="fas fa-th"></i> 予約枠・タグ</div>
+                            <div class="mock-tab"><i class="fas fa-list-ul"></i> 予約一覧</div>
+                            <div class="mock-tab"><i class="fas fa-chalkboard-teacher"></i> イベント</div>
+                        </div>
+                        <div class="mock-palette-bar">
+                            <span style="font-size:0.68rem; font-weight:700; color:#475569;">① パレット選択：</span>
+                            <span class="mock-pill outline">通常枠</span>
+                            <span class="mock-pill selected"><span class="mock-dot-sm" style="background:#4f46e5;"></span>院生用</span>
+                            <span class="mock-pill"><span class="mock-dot-sm" style="background:#2563eb;"></span>B4卒論</span>
+                            <span class="mock-pill"><span class="mock-dot-sm" style="background:#16a34a;"></span>B3相談</span>
+                            <span class="mock-pill"><span class="mock-dot-sm" style="background:#ea580c;"></span>対面のみ</span>
+                            <span class="mock-pill"><span class="mock-dot-sm" style="background:#0d9488;"></span>リモート</span>
+                            <span class="mock-pill outline" style="color:#64748b;">タグのみ消す</span>
+                        </div>
+                        <div style="font-size:0.7rem; font-weight:700; color:#334155; margin-bottom:4px;">② 枠チップをクリック（選んだタグ付きで同時に開放されます）</div>
+                        <div class="mock-slot-chips">
+                            <div class="mock-slot-chip tagged">08:30<br><span style="font-size:0.6rem; color:#334155;"><span class="mock-dot-sm" style="background:#4f46e5; margin-right:2px;"></span>院生用</span></div>
+                            <div class="mock-slot-chip open">08:40<br><span style="font-size:0.6rem; color:#475569;">開放</span></div>
+                            <div class="mock-slot-chip booked">08:50 🔒<br><span style="font-size:0.6rem; color:#475569;">予約済</span></div>
+                            <div class="mock-slot-chip">09:00<br><span style="font-size:0.6rem; color:#94a3b8;">未開放</span></div>
+                        </div>
+                        <div class="mock-save-bar">
+                            <span>③ 変更後に下の固定バーでまとめて確定</span>
+                            <span class="mock-save-btn"><i class="fas fa-save"></i> この日の枠・タグを保存</span>
+                        </div>
+                    </div>
+                </div>
+
+                <h4>行いたいこと別の操作方法</h4>
+                <div class="step-cards">
+                    <div class="step-card"><span class="step-num">A</span><span><strong>通常の予約枠を開放したいとき：</strong><br>パレットを <strong>「通常枠」</strong> のまま、時間チップをクリック（または時限の <strong>「全ON」「10分空け」</strong>）→ 下の <strong>「この日の枠・タグを保存」</strong> を押します。</span></div>
+                    <div class="step-card"><span class="step-num">B</span><span><strong>「院生用」「対面のみ」などタグ付きで開放したいとき：</strong><br>パレットで付けたいタグ（または自由タグを入力して「このタグを選択」）を選び、時間チップをクリックすると <strong>開放＋タグ付けが同時に完了</strong> します。すでに開放済みの枠へまとめて付けたいときは <strong>「開放中の全枠に『〇〇』」</strong> を押します。<br><small style="color:#64748b;">※ 右上の「タグを登録・編集」からよく使うタグの追加・色変更ができ、色を変えると設定済みの枠にも自動で反映されます。</small></span></div>
+                    <div class="step-card"><span class="step-num">C</span><span><strong>枠を残したままタグだけ外したいとき：</strong><br>パレットで <strong>「タグのみ消す」</strong> を選び、対象の枠をクリック（または「この時限のタグを全消し」）→ 保存します。</span></div>
+                    <div class="step-card"><span class="step-num">D</span><span><strong>先週と同じ枠をそのまま使いたいとき：</strong><br><strong>「先週の同曜日をコピー」</strong> を押すと、1週間前の開放枠とタグがセットで読み込まれます。調整して保存を押せば完了です。</span></div>
+                </div>
+
+                <div class="callout success">
+                    <div class="note-grid">
+                        <div class="note-item"><span class="note-tag">範囲指定</span><span>折りたたみ「時間帯を範囲指定してまとめて選択」を使うと、開始〜終了時刻と間隔（10分空け等）で一気に選べます（タグ選択中ならタグも同時付与）。</span></div>
+                        <div class="note-item"><span class="note-tag">誤閉鎖防止</span><span>すでに学生の予約が入っている枠には <code>🔒</code> が付き、閉じようとすると確認アラートが出ます。</span></div>
+                        <div class="note-item"><span class="note-tag">当日予約制限</span><span>「当日予約を許可」のチェックを外すと、その日の当日飛び込み予約を止められます。</span></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. タグと学生側画面の自動連動 -->
+            <section id="sec-tag-rules" class="guide-section">
+                <h3>3. タグと学生側画面の自動連動</h3>
+                <p>時間枠に付けたタグは、学生のカレンダー表示や予約フォームと自動で連動します。</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>タグの種類（例）</th>
+                                <th>学生ログイン時のカレンダー残枠</th>
+                                <th>学生が予約するときの動き</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>学年タグ</strong><br><code>院生用</code> (M1/M2/D)、<code>B4卒論</code> (B4)、<code>B3相談</code> (B3)、自由タグ <code>M1</code>/<code>M2</code>/<code>修士</code>/<code>博士</code></td>
+                                <td>自分の学年に合う残枠数を先頭に表示（例：<code>残3枠 (全6)</code>）。他学年枠のみの日は <code>他学年 残〇枠</code> とグレー表示。</td>
+                                <td>対象外の枠でも予約可能。時間選択に <code>⚠ 対象学年外</code>、フォーム内に警告バナー、確定前に確認ダイアログを表示。</td>
+                            </tr>
+                            <tr>
+                                <td><strong>形式タグ</strong><br><code>対面のみ</code>、<code>リモート</code> / <code>オンライン</code></td>
+                                <td>全学年の残枠としてカウント</td>
+                                <td>予約フォームの希望形式を自動セット。異なる形式へ変更して確定しようとすると警告＆確認ダイアログを表示。</td>
+                            </tr>
+                            <tr>
+                                <td><strong>その他自由タグ</strong><br>例：<code>中間発表</code></td>
+                                <td>全学年の残枠としてカウント</td>
+                                <td>ホバー一覧・予約画面に表示（警告なし）。</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- 4. 期間指定の一括登録 -->
+            <section id="sec-batch" class="guide-section">
+                <h3>4. 期間指定の一括登録（定例枠をまとめて開放）</h3>
+                <p>毎週決まった曜日・時間帯に枠を開放したいときは、カレンダー上部の <strong>「一括登録」</strong> を使います。</p>
+
+                <div class="flow-diagram" aria-hidden="true">
+                    <div class="flow-step">
+                        <span class="flow-step-badge">STEP 1</span>
+                        <div class="flow-step-title">期間と曜日を選ぶ</div>
+                        <div class="flow-step-desc">開始日〜終了日と<br>対象曜日（月〜日）を選択</div>
+                    </div>
+                    <div class="flow-arrow"><i class="fas fa-chevron-right"></i></div>
+                    <div class="flow-step">
+                        <span class="flow-step-badge">STEP 2</span>
+                        <div class="flow-step-title">時間帯と間隔を選ぶ</div>
+                        <div class="flow-step-desc">開始〜終了時刻と<br>連続／10〜30分空けを選択</div>
+                    </div>
+                    <div class="flow-arrow"><i class="fas fa-chevron-right"></i></div>
+                    <div class="flow-step">
+                        <span class="flow-step-badge">STEP 3</span>
+                        <div class="flow-step-title">適用方法を選んで実行</div>
+                        <div class="flow-step-desc">「既存枠に追加」または<br>「上書き」を選んで登録</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 5. イベント作成・用途カラー・チラシ添付 -->
+            <section id="sec-events" class="guide-section">
+                <h3>5. イベント作成・用途カラー登録・チラシPDF添付</h3>
+                <p>左サイドバーまたはカレンダー上部の <strong>「イベント作成」</strong>（または日別画面の「イベント」タブ）から登録できます。</p>
+
+                <div class="visual-diagram-box">
+                    <div class="mock-swatch-box" aria-hidden="true">
+                        <div class="mock-swatch-head">
+                            <span>用途・カラー</span>
+                            <span style="background:#fff; border:1px solid #cbd5e0; border-radius:5px; padding:2px 8px; font-size:0.7rem; color:#475569;"><i class="fas fa-sliders-h"></i> 用途を登録・編集</span>
+                        </div>
+                        <div class="mock-swatch-row" style="gap:6px;">
+                            <span class="mock-pill" style="background:#ffefe8; border-color:#d45a28; color:#0f172a; font-weight:700;"><span class="mock-dot-sm" style="background:#d45a28;"></span>ワークショップ</span>
+                            <span class="mock-pill"><span class="mock-dot-sm" style="background:#2563eb;"></span>ゼミ・勉強会</span>
+                            <span class="mock-pill"><span class="mock-dot-sm" style="background:#7c3aed;"></span>院生向けイベント</span>
+                            <span class="mock-pill"><span class="mock-dot-sm" style="background:#16a34a;"></span>全体会・連絡会</span>
+                            <span class="mock-pill"><span class="mock-dot-sm" style="background:#be185d;"></span>その他イベント</span>
+                        </div>
+                    </div>
+                </div>
+
+                <h4>行いたいこと別の操作方法</h4>
+                <div class="step-cards">
+                    <div class="step-card"><span class="step-num">A</span><span><strong>イベントを新しく公開する：</strong><br><strong>イベント名・開催日/時刻</strong>（<strong>「時限で選ぶ」</strong>で1クリック設定可）を入力 → <strong>色〇＋用途名</strong> を選択 → 必要に応じて場所（Zoom URL等）と詳細案内を記入 → <strong>「イベントを公開する」</strong> を押します。<br><small style="color:#64748b;">※「通常面談予約を自動ブロック」ONで同時間帯の通常予約が自動停止されます。</small></span></div>
+                    <div class="step-card"><span class="step-num">B</span><span><strong>チラシPDF・画像を添付する：</strong><br>折りたたみ <strong>「チラシPDF・資料を添付する」</strong> を開き、PDFや画像（<strong>iPhoneのHEIC写真も自動JPEG変換・目安8MBまで</strong>）を選択します。「ドライブへ保存」を押すか、選んだまま <strong>「イベントを公開する」</strong> を押しても自動で Google ドライブへ保存＆公開されます。</span></div>
+                    <div class="step-card"><span class="step-num">C</span><span><strong>色〇と用途名を追加・カスタマイズする：</strong><br>イベント作成画面の <strong>「用途を登録・編集」</strong> を開きます。既存行は <code>●▾</code> ボタンから11色パレットで色変更・テキスト欄で用途名変更ができ、下部から新しい用途を追加できます。<strong>「用途設定を保存」</strong> で全管理者に共有され、登録済みイベントの色にも自動反映されます。</span></div>
+                    <div class="step-card"><span class="step-num">D</span><span><strong>公開後の編集・削除・参加者管理：</strong><br>カレンダーのイベントボタン（またはサイドバー「今後のイベント」）を開くと、管理者には <strong>「イベントを編集」「イベントを削除」</strong> および参加希望者ごとの <strong>「削除」</strong> ボタンが表示されます。</span></div>
+                </div>
+            </section>
+
+            <!-- 6. 予約確認・共有議事録・非公開メモ -->
+            <section id="sec-memos" class="guide-section">
+                <h3>6. 予約確認・共有議事録・教員用非公開メモ</h3>
+                <p>カレンダー・サイドバー・全予約一覧・学生履歴のいずれかから予約をクリックすると、詳細モーダルで <strong>3種類のメモ</strong> と予約の修正・取消を行えます。</p>
+
+                <div class="memo-vis-grid">
+                    <div class="memo-vis-card student">
+                        <div class="memo-vis-title">学生用メモ（備忘録）</div>
+                        <span class="memo-vis-badge" style="background:#e2e8f0; color:#334155;">閲覧：学生・管理者</span>
+                        <div class="memo-vis-desc">学生が記入した事前メモや振り返り・次回課題を確認できます（編集は学生本人のみ）。</div>
+                    </div>
+                    <div class="memo-vis-card shared">
+                        <div class="memo-vis-title">共有議事録・FB</div>
+                        <span class="memo-vis-badge" style="background:#dbeafe; color:#1e40af;">編集：管理者 / 閲覧：学生可</span>
+                        <div class="memo-vis-desc">面談内容の要約やフィードバックを記録すると、学生側のマイページにも即時表示されます。</div>
+                    </div>
+                    <div class="memo-vis-card faculty">
+                        <div class="memo-vis-title">教員用メモ（非公開）</div>
+                        <span class="memo-vis-badge" style="background:#fee2e2; color:#991b1b;">閲覧・編集：管理者のみ</span>
+                        <div class="memo-vis-desc">教員間のみで残す指導記録・評価用メモ。DBルールにより学生からは物理的に読取不可です。</div>
+                    </div>
+                </div>
+
+                <div class="callout info">
+                    <div class="note-grid">
+                        <div class="note-item"><span class="note-tag">学籍番号・連絡先</span><span>未ログイン（ゲスト）予約の学籍番号は第三者には非表示ですが、<strong>管理者モードでは全予約の学籍番号・連絡先を確認</strong>でき、そのまま修正・取消もできます。</span></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 7. 過去実績・統計・ユーザー管理・データ整理 -->
+            <section id="sec-analytics" class="guide-section">
+                <h3>7. 過去実績・統計・ユーザー管理・データ整理</h3>
+                <p>それぞれの管理ツールは、左サイドバーまたはカレンダー上部の「管理メニュー」から開けます。</p>
+
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>機能名</th>
+                                <th>入口</th>
+                                <th>できること</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>過去カレンダー実績</strong></td>
+                                <td>カレンダーの過去日</td>
+                                <td><code>予約 〇件</code> / <code>開放 〇枠</code> を表示。ホバーやクリックで過去の予約詳細・メモを確認。</td>
+                            </tr>
+                            <tr>
+                                <td><strong>利用サマリー・統計</strong></td>
+                                <td>左サイドバー</td>
+                                <td>累計KPI・月別実績テーブル（行クリックで該当月へ移動）・面談内容や形式、利用上位学生の内訳を確認。</td>
+                            </tr>
+                            <tr>
+                                <td><strong>学生・履歴</strong></td>
+                                <td>左サイドバー / 管理メニュー</td>
+                                <td>ID・氏名・学年で検索＆並び替えし、各学生の予定・過去履歴・メモを一覧閲覧。</td>
+                            </tr>
+                            <tr>
+                                <td><strong>全予約一覧</strong></td>
+                                <td>左サイドバー / 上部バー</td>
+                                <td>今後の予約・過去の予約を一覧で確認・詳細表示・削除。</td>
+                            </tr>
+                            <tr>
+                                <td><strong>オーナー管理</strong></td>
+                                <td>上部「管理メニュー」</td>
+                                <td>教員・TAアカウントの追加・編集・削除、予約通知メール ON / OFF 設定。</td>
+                            </tr>
+                            <tr>
+                                <td><strong>学生ユーザー管理</strong></td>
+                                <td>上部「管理メニュー」</td>
+                                <td>登録済み学生アカウントの一覧確認・不要アカウントの削除。</td>
+                            </tr>
+                            <tr>
+                                <td><strong>パスワード変更</strong></td>
+                                <td>上部「管理メニュー」</td>
+                                <td>ログイン中の管理者パスワードを変更。</td>
+                            </tr>
+                            <tr>
+                                <td><strong>過去データの整理</strong></td>
+                                <td>左サイドバー</td>
+                                <td>1年以上前の予約データを CSV でダウンロード保存したうえで一括アーカイブ削除。</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </article>
+    </div>
+
+    <footer class="guide-footer">
+        宮本研面談予約システム — 管理者操作ガイド（機能マニュアル）
+    </footer>
+</body>
+</html>

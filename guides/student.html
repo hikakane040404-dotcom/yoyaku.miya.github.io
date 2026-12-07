@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>学生・利用者向けガイド｜宮本研面談予約システム</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="guide.css?v=1.9">
+</head>
+<body>
+    <header class="guide-topbar">
+        <div class="guide-topbar-inner">
+            <div class="guide-brand">
+                <span class="guide-badge">学生・利用者向け</span>
+                <h1>宮本研面談予約システム 利用ガイド</h1>
+            </div>
+            <div class="guide-nav-actions">
+                <button type="button" class="guide-nav-link" onclick="window.print()">
+                    <i class="fas fa-print"></i> 印刷 / PDF保存
+                </button>
+                <a href="../index.html" class="guide-nav-link active">
+                    <i class="fas fa-arrow-left"></i> 予約システムへ戻る
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <div class="guide-layout">
+        <aside class="guide-toc">
+            <div class="guide-toc-title">目次</div>
+            <ul>
+                <li><a href="#sec-intro">はじめに：できること</a></li>
+                <li><a href="#sec-diff">1. ログイン有無の違い</a></li>
+                <li><a href="#sec-auth">2. 登録・ログイン・PW再設定</a></li>
+                <li><a href="#sec-cal">3. カレンダーの見方（図解）</a></li>
+                <li><a href="#sec-book">4. 面談の予約・修正・取消</a></li>
+                <li><a href="#sec-event">5. イベント・チラシ閲覧</a></li>
+                <li><a href="#sec-mypage">6. マイページ・メモ・通知</a></li>
+            </ul>
+        </aside>
+
+        <article class="guide-article">
+            <div class="guide-hero">
+                <h2><i class="fas fa-book-open" style="margin-right:8px;"></i>学生・利用者向けガイド</h2>
+                <div class="guide-meta">
+                    <span>最終更新：2026-12-07</span>
+                    <span>対象：研究室メンバー・学内/学外ゲスト</span>
+                </div>
+            </div>
+
+            <section id="sec-intro" class="guide-section">
+                <h3>はじめに：このシステムでできること</h3>
+                <p>宮本研の面談予約・イベント確認を、スマホやPCからいつでも行えるWebシステムです。</p>
+                <div class="feature-grid">
+                    <div class="feature-card">
+                        <span class="feature-icon" style="background:#ebf8ff; color:#2b6cb0;"><i class="far fa-calendar-check"></i></span>
+                        <div>
+                            <h4>空き枠確認 ＆ 面談予約</h4>
+                            <p>カレンダーで空き状況をひと目で確認し、10分単位で予約・修正・取消ができます。</p>
+                        </div>
+                    </div>
+                    <div class="feature-card">
+                        <span class="feature-icon" style="background:#f3e8ff; color:#7c3aed;"><i class="fas fa-chalkboard-teacher"></i></span>
+                        <div>
+                            <h4>イベント閲覧 ＆ 参加希望</h4>
+                            <p>ワークショップやゼミの日時・チラシを確認し、そのまま参加希望を登録できます。</p>
+                        </div>
+                    </div>
+                    <div class="feature-card">
+                        <span class="feature-icon" style="background:#f0fff4; color:#2f855a;"><i class="fas fa-clipboard-list"></i></span>
+                        <div>
+                            <h4>マイページ ＆ 議事録メモ</h4>
+                            <p>自分の予約履歴・備忘録メモ・教員からの共有議事録をまとめて振り返れます。</p>
+                        </div>
+                    </div>
+                    <div class="feature-card">
+                        <span class="feature-icon" style="background:#fffaf0; color:#dd6b20;"><i class="fas fa-bell"></i></span>
+                        <div>
+                            <h4>メール ＆ プッシュ通知</h4>
+                            <p>予約前日の18時と開始1時間前に自動でリマインドが届き、忘れを防ぎます。</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="sec-diff" class="guide-section">
+                <h3>1. ログイン利用と未ログイン（ゲスト）の違い</h3>
+                <p>本システムは、<strong>研究室メンバー（ログイン利用）</strong>と<strong>研究室外・ゲスト（未ログイン利用）</strong>に対応しています。</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>機能</th>
+                                <th>ログインあり（研究室メンバー推奨）</th>
+                                <th>未ログイン（ゲスト・研究室外）</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>カレンダー・空き枠の確認</td>
+                                <td>◎ 自分の学年に合う残枠数を優先表示</td>
+                                <td>◎ 全体の残枠数を表示</td>
+                            </tr>
+                            <tr>
+                                <td>面談の新規予約・修正・取消</td>
+                                <td>◎ 本人と管理者のみ操作可（自動入力あり）</td>
+                                <td>○ 利用可（毎回手動入力）</td>
+                            </tr>
+                            <tr>
+                                <td>マイページ・過去の予約履歴</td>
+                                <td>◎ 利用可</td>
+                                <td>✕ 利用不可</td>
+                            </tr>
+                            <tr>
+                                <td>学生メモ・共有議事録の閲覧</td>
+                                <td>◎ 利用可</td>
+                                <td>✕ 利用不可</td>
+                            </tr>
+                            <tr>
+                                <td>プッシュ通知（前日・1時間前）</td>
+                                <td>◎ 設定可（PC＋スマホ複数端末OK）</td>
+                                <td>✕ 利用不可</td>
+                            </tr>
+                            <tr>
+                                <td>イベント詳細・参加希望</td>
+                                <td>◎ 自動入力で簡単登録・取消</td>
+                                <td>○ 名前入力で登録・取消可</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="callout warn">
+                    <div class="callout-title">⚠️ 未ログイン（ゲスト）利用時の注意点</div>
+                    <div class="note-grid">
+                        <div class="note-item">
+                            <span class="note-tag">研究室メンバー</span>
+                            <span>誤操作防止・議事録・通知のため、<strong>ログインしての予約</strong>を推奨します。</span>
+                        </div>
+                        <div class="note-item">
+                            <span class="note-tag">修正・取消</span>
+                            <span><strong>同じブラウザ</strong>なら詳細画面からそのまま操作できます。<br><strong>別端末</strong>からは予約時の<strong>学籍番号</strong>で本人確認できます（学籍番号は第三者には非表示）。</span>
+                        </div>
+                        <div class="note-item">
+                            <span class="note-tag">メール通知</span>
+                            <span>完了・取消メールを受け取るには、予約フォームの<strong>メールアドレス欄</strong>をご入力ください。</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="sec-auth" class="guide-section">
+                <h3>2. アカウント作成・ログイン・パスワード再設定</h3>
+
+                <h4>新規アカウント作成（初回のみ）</h4>
+                <div class="step-cards">
+                    <div class="step-card"><span class="step-num">1</span><span>画面右上の <strong>「ログイン / 登録」</strong> → <strong>「新規登録」</strong> タブを開きます。</span></div>
+                    <div class="step-card"><span class="step-num">2</span><span><strong>氏名・学籍番号・学年・メールアドレス・パスワード（6文字以上）</strong>を入力します。</span></div>
+                    <div class="step-card"><span class="step-num">3</span><span><strong>「アカウント作成」</strong> を押すと登録＆自動ログインが完了します。<br><small style="color:#64748b;">※ 進級時の学年変更は、ログイン後に右上の「設定」から行えます。</small></span></div>
+                </div>
+
+                <h4>ログイン方法（学籍番号／メールの選択式）</h4>
+                <p>右上の <strong>「ログイン / 登録」</strong> から、<strong>学籍番号</strong>または<strong>メールアドレス</strong>を選んでログインできます。</p>
+
+                <h4>パスワードを忘れたとき（自動再設定メール）</h4>
+                <div class="step-cards">
+                    <div class="step-card"><span class="step-num">1</span><span><strong>「ログイン / 登録」</strong> を開き、下部の <strong>「パスワードを忘れた方はこちら」</strong> を押します。</span></div>
+                    <div class="step-card"><span class="step-num">2</span><span>登録時の <strong>メールアドレス</strong> または <strong>学籍番号</strong> を入力し、<strong>「再設定メールを送信」</strong> を押します。</span></div>
+                    <div class="step-card"><span class="step-num">3</span><span>届いたメール内のリンクを開き、<strong>6文字以上</strong> の新しいパスワードを設定してください。</span></div>
+                </div>
+                <div class="callout info">
+                    <div class="note-grid">
+                        <div class="note-item"><span class="note-tag">メール確認</span><span>迷惑メールフォルダに入っていないかご確認ください。</span></div>
+                        <div class="note-item"><span class="note-tag">複数回送信</span><span><strong>一番新しく届いたメール</strong>のリンクのみ有効です（古いリンクは期限切れ）。</span></div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="sec-cal" class="guide-section">
+                <h3>3. カレンダーの見方（図解）</h3>
+                <p>1つの日付枠は<strong>「面談予約エリア」</strong>と<strong>「イベントボタン」</strong>に上下で分かれており、押し間違いを防ぎます。</p>
+
+                <div class="visual-diagram-box">
+                    <div class="cal-diagram-wrap">
+                        <div class="mock-cal-cell" aria-hidden="true">
+                            <div class="mock-cal-top">
+                                <span class="mock-cal-date">15 <span class="mock-today-pill">今日</span></span>
+                                <span class="mock-dot" style="background:#38a169;"></span>
+                            </div>
+                            <div class="mock-badge-green">残3枠 (全6)</div>
+                            <div class="mock-badge-blue">13:00 (2件)</div>
+                            <div class="mock-event-zone">
+                                <div class="mock-event-btn">
+                                    <span><i class="fas fa-chalkboard-teacher" style="margin-right:3px;"></i>研究WS</span>
+                                    <span>&rsaquo;</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="cal-diagram-notes">
+                            <div class="cal-diagram-row">
+                                <span class="cal-zone-pill" style="background:#ebf8ff; color:#1e40af;">上段</span>
+                                <span>日付と<strong>空き状況ドット</strong>。PCでマウスを重ねると1限〜6限の詳細一覧が出ます。</span>
+                            </div>
+                            <div class="cal-diagram-row">
+                                <span class="cal-zone-pill" style="background:#dcfce7; color:#166534;">中段</span>
+                                <span><strong>面談予約エリア</strong>（クリックで予約画面へ）。<br>ログイン時は自分の学年に合う残枠数を先頭に表示します。</span>
+                            </div>
+                            <div class="cal-diagram-row">
+                                <span class="cal-zone-pill" style="background:#ffefe8; color:#9a3412;">下段</span>
+                                <span><strong>イベント専用ボタン</strong>（クリックでイベント詳細・参加希望へ直行）。</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="dot-legend-bar">
+                        <span class="dot-legend-item"><span class="mock-dot" style="background:#38a169;"></span>予約可能</span>
+                        <span class="dot-legend-item"><span class="mock-dot" style="background:#ecc94b;"></span>残りわずか（1〜2枠）</span>
+                        <span class="dot-legend-item"><span class="mock-dot" style="background:#e53e3e;"></span>満席</span>
+                        <span class="dot-legend-item"><span class="mock-dot" style="background:#cbd5e0;"></span>枠なし</span>
+                        <span class="dot-legend-item"><span class="mock-dot" style="background:#edf2f7; border:2px solid #94a3b8;"></span>他学年向け枠のみ</span>
+                    </div>
+                </div>
+            </section>
+
+            <section id="sec-book" class="guide-section">
+                <h3>4. 面談の予約・修正・取り消し</h3>
+
+                <div class="flow-diagram" aria-hidden="true">
+                    <div class="flow-step">
+                        <span class="flow-step-badge">STEP 1</span>
+                        <div class="flow-step-title">日付を選ぶ</div>
+                        <div class="flow-step-desc">緑・黄ドットの日付をクリック</div>
+                    </div>
+                    <div class="flow-arrow"><i class="fas fa-arrow-right"></i></div>
+                    <div class="flow-step">
+                        <span class="flow-step-badge">STEP 2</span>
+                        <div class="flow-step-title">時間・タグ確認</div>
+                        <div class="flow-step-desc">空き枠の「予約する」を押す</div>
+                    </div>
+                    <div class="flow-arrow"><i class="fas fa-arrow-right"></i></div>
+                    <div class="flow-step">
+                        <span class="flow-step-badge">STEP 3</span>
+                        <div class="flow-step-title">内容入力・確定</div>
+                        <div class="flow-step-desc">確定すると確認メールが届く</div>
+                    </div>
+                </div>
+
+                <h4>面談を予約する</h4>
+                <div class="step-cards">
+                    <div class="step-card"><span class="step-num">1</span><span>カレンダー上の空きがある日付（緑・黄ドット）をクリックします。</span></div>
+                    <div class="step-card"><span class="step-num">2</span><span>希望時間帯の <strong>「予約する」</strong>（同席可の枠なら「予約(同席)」）をクリックします。<br><small style="color:#64748b;">※ <code>院生用</code>・<code>B4卒論</code>・<code>対面のみ</code> などのタグが付いた枠は条件をご確認ください。<br>学年や形式が異なる場合は警告と確認画面が出ますが、「OK」を押せば予約自体は可能です。</small></span></div>
+                    <div class="step-card"><span class="step-num">3</span><span>開始時刻・所要時間・形式・面談内容・公開設定（1対1／同席可）・備考を入力します。<br><small style="color:#64748b;">※ グループ予約は「参加人数」を2以上にすると追加参加者欄が表示されます。</small></span></div>
+                    <div class="step-card"><span class="step-num">4</span><span><strong>「予約を確定する」</strong> を押すと予約が完了し、確認メールが自動で届きます。</span></div>
+                </div>
+
+                <h4>予約を修正・取り消す</h4>
+                <div class="step-cards">
+                    <div class="step-card"><span class="step-num">1</span><span><strong>「あなたの予約」</strong>・<strong>「マイページ」</strong>・カレンダー該当日の<strong>「詳細」</strong>から予約を開きます。</span></div>
+                    <div class="step-card"><span class="step-num">2</span><span>詳細画面の下部にある青い <strong>「修正する」</strong> または赤い <strong>「取り消す」</strong> を押します。</span></div>
+                </div>
+            </section>
+
+            <section id="sec-event" class="guide-section">
+                <h3>5. イベントの確認・チラシ閲覧・参加希望</h3>
+                <div class="step-cards">
+                    <div class="step-card"><span class="step-num">1</span><span>カレンダー下部の<strong>イベントボタン</strong>、または左サイドバー<strong>「今後のイベント」</strong>をクリックします。</span></div>
+                    <div class="step-card"><span class="step-num">2</span><span>開催日時・場所（Zoom URL等）・対象者・詳細案内・参加者一覧を確認できます。</span></div>
+                    <div class="step-card"><span class="step-num">3</span><span>チラシPDFや画像がある場合は、<strong>「別タブで開く」</strong>または<strong>「プレビューを表示」</strong>で閲覧できます。</span></div>
+                    <div class="step-card"><span class="step-num">4</span><span>参加したい場合は、画面下のフォームから <strong>「参加希望を登録」</strong> を押します。<br><small style="color:#64748b;">※ 取り消す場合は、同じ詳細画面の「参加を取り消す」を押すだけで完了します。</small></span></div>
+                </div>
+            </section>
+
+            <section id="sec-mypage" class="guide-section">
+                <h3>6. マイページ・メモ機能・通知設定</h3>
+                <div class="callout success">
+                    <div class="note-grid">
+                        <div class="note-item"><span class="note-tag">マイページ</span><span>右上の「マイページ」から、これからの予約と過去の面談・議事録を一覧できます。</span></div>
+                        <div class="note-item"><span class="note-tag">メモ・議事録</span><span>予約詳細で、自分用の<strong>学生メモ</strong>の編集と教員の<strong>共有議事録</strong>の閲覧ができます。</span></div>
+                        <div class="note-item"><span class="note-tag">メール通知</span><span>予約・取消時に自動送信され、<strong>予約前日の18時頃</strong>にもリマインドが届きます。<br><small style="color:#4a5568;">※ 受信のON/OFFは右上の「設定」から変更できます。</small></span></div>
+                        <div class="note-item"><span class="note-tag">プッシュ通知</span><span>ログイン後、右上の<strong>🔔アイコン</strong>から有効化すると、<strong>前日18時＆1時間前</strong>に届きます。<br><small style="color:#4a5568;">※ iPhone（Safari）は共有ボタン →「ホーム画面に追加」してから有効化してください。</small></span></div>
+                    </div>
+                </div>
+            </section>
+        </article>
+    </div>
+
+    <footer class="guide-footer">
+        宮本研面談予約システム — 学生・利用者向けガイド
+    </footer>
+</body>
+</html>

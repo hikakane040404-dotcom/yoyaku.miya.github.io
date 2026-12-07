@@ -10,7 +10,7 @@
     <link
         href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Inter:wght@400;500;600&display=swap"
         rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=2.6">
+    <link rel="stylesheet" href="style.css?v=7.1">
     <link rel="stylesheet" href="user-grid.css?v=2.2">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
     <link rel="manifest" href="manifest.json">
@@ -77,7 +77,13 @@
                     <h1>宮本研面談予約システム</h1>
                     <p class="subtitle">Miyamoto Lab Interview Reservation System</p>
                 </div>
-                <div id="userAccountArea">
+                <div id="userAccountArea" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end;">
+                    <button id="updateNoticeBtn" class="account-btn header-action-btn" title="アップデート・お知らせ" style="background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.32); position: relative;">
+                        <i class="fas fa-bullhorn"></i> 更新情報<span id="updateNoticeDot" class="header-new-dot" style="display:none;" aria-label="新着あり"></span>
+                    </button>
+                    <button id="helpGuideBtn" class="account-btn header-action-btn" title="使い方・よくある質問" style="background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.35);">
+                        <i class="fas fa-question-circle"></i> 使い方・FAQ
+                    </button>
                     <button id="loginOpenBtn" class="account-btn"><i class="fas fa-user-circle"></i> ログイン / 登録</button>
                     <div id="userInfoDisplay" style="display: none;">
                         <span id="loggedInUserName" class="user-name-span"></span>
@@ -99,36 +105,43 @@
         <!-- Dashboard / Sidebar -->
         <aside class="dashboard-sidebar">
             <!-- Admin Quick Actions (Visible only to owners/admins) -->
-            <div id="adminQuickActions"
-                style="display:none; margin-bottom: 2rem; padding: 1rem; background: #ebf8ff; border: 1px solid #90cdf4; border-radius: 8px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
-                <h3
-                    style="color: #2b6cb0; margin-top: 0; font-size: 1rem; border-bottom: 1px solid #bee3f8; padding-bottom: 0.5rem; margin-bottom: 0.8rem;">
+            <div id="adminQuickActions" class="admin-quick-box" style="display:none;">
+                <h3 class="admin-quick-title">
                     <i class="fas fa-tools"></i> 管理クイックメニュー
                 </h3>
-                <button id="sidebarUsageSummaryBtn" class="dash-admin-btn"
-                    style="width: 100%; text-align: left; margin-bottom: 0.6rem; background: #2b6cb0; color: white; border: none; padding: 0.6rem;">
-                    <i class="fas fa-chart-bar"></i> 利用サマリー・統計
-                </button>
-                <button id="sidebarStudentHistoryBtn" class="dash-admin-btn"
-                    style="width: 100%; text-align: left; margin-bottom: 0.6rem; background: #3182ce; color: white; border: none; padding: 0.6rem;">
-                    <i class="fas fa-history"></i> 学生情報・予約状況
-                </button>
-                <button id="sidebarAllReservationsBtn" class="dash-admin-btn"
-                    style="width: 100%; text-align: left; background: #4a5568; color: white; border: none; padding: 0.6rem; margin-bottom: 0.6rem;">
-                    <i class="fas fa-list"></i> 全予約一覧表示
-                </button>
-                <button id="cleanupDataBtn" class="dash-admin-btn"
-                    style="width: 100%; text-align: left; background: #718096; color: white; border: none; padding: 0.6rem;">
-                    <i class="fas fa-archive"></i> 過去データの整理
-                </button>
+                <div class="admin-quick-grid">
+                    <button id="sidebarCreateEventBtn" class="dash-admin-btn" style="background: #d45a28; color: white; border: none;">
+                        <i class="fas fa-chalkboard-teacher"></i> イベント作成
+                    </button>
+                    <button id="sidebarUsageSummaryBtn" class="dash-admin-btn" style="background: #2b6cb0; color: white; border: none;">
+                        <i class="fas fa-chart-bar"></i> 利用サマリー
+                    </button>
+                    <button id="sidebarStudentHistoryBtn" class="dash-admin-btn" style="background: #3182ce; color: white; border: none;">
+                        <i class="fas fa-history"></i> 学生・履歴
+                    </button>
+                    <button id="sidebarAllReservationsBtn" class="dash-admin-btn" style="background: #4a5568; color: white; border: none;">
+                        <i class="fas fa-list"></i> 全予約一覧
+                    </button>
+                    <button id="cleanupDataBtn" class="dash-admin-btn admin-quick-full" style="background: #718096; color: white; border: none;">
+                        <i class="fas fa-archive"></i> 過去データの整理
+                    </button>
+                </div>
             </div>
 
             <div id="myReservationsSection"
-                style="display:none; margin-bottom: 2rem; padding-bottom: 1rem; border-bottom: 2px dashed #e2e8f0;">
+                style="display:none; margin-bottom: 0.65rem; padding-bottom: 0.5rem; border-bottom: 2px dashed #e2e8f0;">
                 <h3>
                     <i class="fas fa-user-clock" style="margin-right:0.5rem; color: #2b6cb0;"></i>あなたの予約
                 </h3>
                 <div id="myReservationList" class="dashboard-list"></div>
+            </div>
+
+            <div id="upcomingEventsSection"
+                style="display:none; margin-bottom: 0.65rem; padding-bottom: 0.5rem; border-bottom: 2px dashed #e2e8f0;">
+                <h3>
+                    <i class="fas fa-chalkboard-teacher" style="margin-right:0.5rem; color: #d45a28;"></i>今後のイベント
+                </h3>
+                <div id="upcomingEventsList" class="dashboard-list"></div>
             </div>
 
             <h3>
@@ -158,12 +171,14 @@
 
             <div class="admin-controls-area">
                 <button id="adminToggleBtn" class="text-btn">管理者モード: OFF</button>
-                <button id="syncDataBtn" class="text-btn" style="margin-left: 1rem;"><i class="fas fa-sync-alt"></i>
+                <button id="syncDataBtn" class="text-btn" style="display:none; margin-left: 1rem;"><i class="fas fa-sync-alt"></i>
                     最新に更新</button>
                 <button id="allReservationsBtn" class="text-btn" style="display:none; margin-left: 1rem;"><i
                         class="fas fa-list"></i> 全予約</button>
                 <button id="batchRegistrationBtn" class="text-btn" style="display:none; margin-left: 1rem;"><i
                         class="fas fa-calendar-plus"></i> 一括登録</button>
+                <button id="createEventToolbarBtn" class="text-btn" style="display:none; margin-left: 1rem; color: #1e293b; font-weight: 600;"><i
+                        class="fas fa-chalkboard-teacher" style="color: #d45a28;"></i> イベント作成</button>
                 <button id="adminMenuBtn" class="text-btn"
                     style="display:none; margin-left: 1rem; color: var(--color-primary); font-weight: bold;"><i
                         class="fas fa-tools"></i> 管理メニュー</button>
@@ -214,6 +229,9 @@
                     <div class="form-group">
                         <label for="studentId">学籍番号</label>
                         <input type="text" id="studentId" name="studentId" required placeholder="00X0000">
+                        <p id="guestStudentIdHint" style="font-size: 0.78rem; color: #64748b; margin-top: 4px; display: none;">
+                            ※ 予約修正・取消の本人確認に使用します（第三者には非表示）
+                        </p>
                     </div>
                     <div class="form-group">
                         <label for="email">メールアドレス (通知送付先: 任意)</label>
@@ -276,7 +294,7 @@
                             </label>
                         </div>
                         <p style="font-size: 0.8rem; color: #718096; margin-top: 4px;">
-                            ※「同席を許可」を選択すると、同じ時間に他の学生も予約できるようになります。
+                            ※「同席を許可」にすると、同じ時間に他学生も予約できます。
                         </p>
                     </div>
                     <div class="form-group">
@@ -285,6 +303,10 @@
                             style="width: 100%; padding: 0.6rem; border: 1px solid #e2e8f0; border-radius: 6px; font-family: inherit; resize: vertical;"></textarea>
                     </div>
                     <!-- Previously Attendees were here, now moved up -->
+
+                    <div id="bookingTagWarningBanner"
+                        style="display:none; margin-bottom:1rem; padding:0.75rem 0.9rem; border-radius:8px; font-size:0.84rem; line-height:1.5;">
+                    </div>
 
                     <div class="actions">
                         <button type="submit" class="submit-btn">予約する</button>
@@ -296,28 +318,42 @@
 
     <!-- Admin Day Management Modal -->
     <div id="adminDayModal" class="modal">
-        <div class="modal-content admin-modal">
+        <div class="modal-content admin-modal" style="max-width: 720px;">
             <div class="modal-header">
                 <h3 id="adminDateTitle">管理者設定</h3>
-                <button class="close-btn closeModal"><i class="fas fa-times"></i></button>
+                <button class="close-btn closeModal" title="閉じる (Esc)"><i class="fas fa-times"></i></button>
             </div>
 
-            <div class="admin-section">
-                <h4>現在の予約一覧</h4>
-                <ul id="adminReservationsList" class="reservation-list" style="margin-bottom:0;">
-                    <!-- List items generated dynamically -->
-                </ul>
+            <!-- 3-Tab Navigation for Compact View -->
+            <div class="admin-day-tabs" id="adminDayTabs">
+                <button type="button" class="admin-day-tab-btn active" data-admin-tab="slots">
+                    <i class="fas fa-th"></i> 予約枠・タグ
+                </button>
+                <button type="button" class="admin-day-tab-btn" data-admin-tab="reservations">
+                    <i class="fas fa-list-ul"></i> 予約一覧 <span id="adminDayResCountBadge" class="tab-count-badge">0</span>
+                </button>
+                <button type="button" class="admin-day-tab-btn" data-admin-tab="events">
+                    <i class="fas fa-chalkboard-teacher"></i> イベント <span id="adminDayEvtCountBadge" class="tab-count-badge">0</span>
+                </button>
             </div>
 
-            <div class="admin-section" style="border-top: 2px dashed #e2e8f0; margin-top: 1.5rem; padding-top: 1.25rem;">
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:0.85rem;">
-                    <h4 style="margin:0;">予約枠の管理</h4>
-                    <span id="adminSelectedSlotsSummary" style="font-size:0.82rem; font-weight:700; color:#2b6cb0; background:#ebf8ff; padding:3px 10px; border-radius:999px;">選択中: 0枠</span>
+            <!-- Tab 1: 予約枠・時間帯タグ管理（統合UI） -->
+            <div class="admin-day-panel" data-admin-panel="slots">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:0.65rem;">
+                    <span style="font-size:0.8rem; color:#4a5568; font-weight:600;">
+                        <i class="fas fa-mouse-pointer" style="color:var(--color-primary);"></i> タグを選んで枠をクリックすると、タグ付きで予約枠を開放できます
+                    </span>
+                    <span id="adminSelectedSlotsSummary" style="font-size:0.82rem; font-weight:700; color:#334155; background:#f1f5f9; border:1px solid #cbd5e0; padding:3px 10px; border-radius:999px;">選択中: 0枠</span>
                 </div>
 
-                <!-- Range Selector (折りたたみ式で普段はスッキリ表示) -->
+                <!-- Unified Tag / Tool Palette (always visible when editable) -->
+                <div id="slotTagStampBar" class="slot-tag-stamp-bar" style="display:none;">
+                    <!-- Populated dynamically by admin.js -->
+                </div>
+
+                <!-- Range Selector (折りたたみ式) -->
                 <details id="dailyBatchControlsBox"
-                    style="background: #f8fafc; padding: 0.65rem 0.85rem; border-radius: 10px; margin-bottom: 0.75rem; border: 1px solid #e2e8f0;">
+                    style="background: #f8fafc; padding: 0.6rem 0.85rem; border-radius: 10px; margin-bottom: 0.75rem; border: 1px solid #e2e8f0;">
                     <summary style="font-size: 0.82rem; color: #2d3748; font-weight: 700; cursor: pointer; user-select: none;">
                         <i class="fas fa-sliders-h" style="color: var(--color-primary); margin-right: 4px;"></i>時間帯を範囲指定してまとめて選択（クリックで開く）
                     </summary>
@@ -354,9 +390,25 @@
                     </div>
                     <div style="display:flex; gap:8px;">
                         <button type="button" id="adminSlotsDiscardBtn" class="slot-bar-btn secondary">戻す</button>
-                        <button type="button" id="adminSlotsSaveBtn" class="slot-bar-btn primary"><i class="fas fa-save"></i> この日の枠を保存</button>
+                        <button type="button" id="adminSlotsSaveBtn" class="slot-bar-btn primary"><i class="fas fa-save"></i> この日の枠・タグを保存</button>
                     </div>
                 </div>
+            </div>
+
+            <!-- Tab 2: 現在の予約一覧 -->
+            <div class="admin-day-panel" data-admin-panel="reservations" style="display:none;">
+                <div class="admin-section" style="margin-bottom:0;">
+                    <h4 style="margin-top:0;">この日の予約一覧</h4>
+                    <ul id="adminReservationsList" class="reservation-list" style="margin-bottom:0;">
+                        <!-- List items generated dynamically -->
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Tab 3: この日のイベント＆日マーク -->
+            <div class="admin-day-panel" data-admin-panel="events" style="display:none;">
+                <div id="adminDayEventsContainer"></div>
+                <div id="adminDayTagsContainer"></div>
             </div>
         </div>
     </div>
@@ -863,8 +915,8 @@
 
 
     <div id="systemInfoFooter"
-        style="text-align: center; margin-top: 2rem; padding: 1rem; color: #cbd5e0; font-size: 0.75rem;">
-        System v3.0 (Firestore Realtime) | Connected to: <span id="connectedServerId">Checking...</span>
+        style="text-align: center; margin-top: 0.35rem; padding: 0.35rem; color: #cbd5e0; font-size: 0.72rem;">
+        System v4.0 (Firestore Realtime) | Connected to: <span id="connectedServerId">Checking...</span>
     </div>
 
     <!-- User Management Modal (Admin) -->
@@ -923,6 +975,25 @@
                         <i class="fas fa-history"></i>
                         <span>学生情報・予約状況</span>
                     </button>
+                </div>
+            </div>
+
+            <div class="admin-menu-section" style="margin-bottom: 1.5rem;">
+                <h4
+                    style="border-bottom: 2px solid #e2e8f0; padding-bottom: 0.5rem; margin-bottom: 1rem; color: var(--color-primary); font-size: 1rem;">
+                    <i class="fas fa-book" style="margin-right: 0.5rem;"></i>管理者ガイド・システム資料
+                </h4>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                    <a href="guides/admin.html" target="_blank" rel="noopener noreferrer" class="menu-action-btn menu-action-link">
+                        <i class="fas fa-tools" style="color: #475569;"></i>
+                        <span>管理者操作ガイド</span>
+                        <small style="font-size: 0.72rem; color: #64748b; font-weight: 500;">機能・操作マニュアル</small>
+                    </a>
+                    <a href="guides/architecture.html" target="_blank" rel="noopener noreferrer" class="menu-action-btn menu-action-link">
+                        <i class="fas fa-server" style="color: #475569;"></i>
+                        <span>システム仕組み解説</span>
+                        <small style="font-size: 0.72rem; color: #64748b; font-weight: 500;">バックエンド・運用</small>
+                    </a>
                 </div>
             </div>
 
@@ -1041,18 +1112,499 @@
         </div>
     </div>
 
+    <!-- Event / Workshop Editor Modal (Admin) -->
+    <div id="eventEditorModal" class="modal">
+        <div class="modal-content admin-modal event-editor-modal" style="max-width: 600px;">
+            <div class="modal-header">
+                <h3 id="eventEditorModalTitle"><i class="fas fa-calendar-plus" style="color:#d45a28; margin-right:6px;"></i>イベントを作成</h3>
+                <button class="close-btn closeModal"><i class="fas fa-times"></i></button>
+            </div>
+            <form id="eventEditorForm" class="event-editor-form">
+                <input type="hidden" id="eventEditId">
+
+                <!-- 1. 基本情報カード（イベント名・日時・用途） -->
+                <div class="event-form-card">
+                    <div class="form-group">
+                        <label for="eventTitle">イベント名・タイトル <span class="req-badge">必須</span></label>
+                        <input type="text" id="eventTitle" required placeholder="例：年末研究ワークショップ / 院生中間発表会">
+                    </div>
+
+                    <div class="event-row-datetime">
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label for="eventDate">開催日 <span class="req-badge">必須</span></label>
+                            <input type="date" id="eventDate" required>
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label for="eventStartTime">開始時刻</label>
+                            <select id="eventStartTime"></select>
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <div class="event-end-label-row">
+                                <label for="eventEndTime" style="margin:0;">終了時刻</label>
+                                <span id="eventDurationBadge" class="event-duration-badge">1時間40分</span>
+                            </div>
+                            <select id="eventEndTime"></select>
+                        </div>
+                    </div>
+
+                    <!-- 時限ワンクリック選択バー -->
+                    <div class="event-period-quick-wrap">
+                        <span class="event-period-quick-label">時限で選ぶ</span>
+                        <div id="eventPeriodQuickBar" class="event-period-quick-bar"></div>
+                    </div>
+
+                    <!-- 用途・カラー選択（色〇＋用途名チップ） -->
+                    <div class="event-purpose-divider"></div>
+                    <div class="event-purpose-header">
+                        <label style="margin:0;">用途・カラー</label>
+                        <button type="button" id="togglePresetManagerBtn" class="event-preset-manage-btn">
+                            <i class="fas fa-sliders-h"></i> 用途を登録・編集
+                        </button>
+                    </div>
+                    <div id="eventColorSwatches" class="event-color-swatches" role="radiogroup" aria-label="イベント用途・カラー選択"></div>
+                    <input type="hidden" id="eventCategory" value="workshop">
+                    <input type="hidden" id="eventBadgeColor" value="terracotta">
+
+                    <!-- インライン用途・カラー管理パネル -->
+                    <div id="eventPresetManagerPanel" class="event-preset-manager" style="display:none;">
+                        <div class="event-preset-manager-head">
+                            <span>登録済みの用途・カラー（●▾ で色を変更）</span>
+                            <button type="button" id="resetEventPresetsBtn" class="event-preset-reset-btn">初期値に戻す</button>
+                        </div>
+                        <div id="eventPresetManagerList" class="event-preset-manager-list"></div>
+                        <div class="event-preset-add-box">
+                            <div class="event-preset-add-label">新しい用途を追加</div>
+                            <div id="newPresetColorPicker" class="event-mini-swatches"></div>
+                            <div class="event-preset-add-row">
+                                <input type="text" id="newPresetLabelInput" maxlength="16" placeholder="用途名（例：外部講師WS、学会発表）">
+                                <button type="button" id="addEventPresetBtn" class="event-preset-add-btn">追加</button>
+                            </div>
+                        </div>
+                        <div class="event-preset-manager-footer">
+                            <button type="button" id="closePresetManagerBtn" class="event-preset-close-btn">閉じる</button>
+                            <button type="button" id="saveEventPresetsBtn" class="event-preset-save-btn">
+                                <i class="fas fa-save"></i> 用途設定を保存
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. 案内・オプション（任意） -->
+                <div class="form-group">
+                    <label for="eventLocation">場所 / オンラインURL <span class="opt-badge">任意</span></label>
+                    <input type="text" id="eventLocation" placeholder="例：3号館401教室 / https://zoom.us/...">
+                </div>
+
+                <div class="form-group">
+                    <label for="eventDescription">詳細案内（持ち物・内容など） <span class="opt-badge">任意</span></label>
+                    <textarea id="eventDescription" rows="3" placeholder="イベントの概要、タイムテーブル、事前準備・持ち物などを記入してください"></textarea>
+                </div>
+
+                <div class="event-toggles-bar">
+                    <label class="event-toggle-label">
+                        <input type="checkbox" id="eventBlockSlots" checked>
+                        <span>通常面談予約を自動ブロック</span>
+                    </label>
+                    <label class="event-toggle-label">
+                        <input type="checkbox" id="eventAllowReg" checked>
+                        <span>「参加希望」を受け付ける</span>
+                    </label>
+                </div>
+
+                <!-- 折りたたみ1: チラシPDF・資料添付 -->
+                <details id="eventFlyerDetails" class="event-accordion">
+                    <summary>
+                        <span><i class="fas fa-paperclip" style="color:#475569; margin-right:6px;"></i>チラシPDF・資料を添付する（任意）</span>
+                        <span id="eventFlyerSummaryBadge" class="event-acc-badge">未添付</span>
+                    </summary>
+                    <div class="event-accordion-body">
+                        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:0.45rem;">
+                            <input type="file" id="eventFlyerFileInput" accept=".pdf,image/png,image/jpeg,image/webp,.heic,.heif,image/heic,image/heif" style="flex:1; min-width:170px; font-size:0.8rem; padding:0.32rem; background:#fff; border:1px solid #cbd5e0; border-radius:6px;">
+                            <button type="button" id="uploadEventFlyerBtn" style="background:#334155; color:#fff; border:none; padding:0.45rem 0.85rem; border-radius:6px; font-size:0.8rem; font-weight:700; cursor:pointer; white-space:nowrap;">
+                                <i class="fas fa-cloud-upload-alt"></i> ドライブへ保存
+                            </button>
+                        </div>
+                        <div id="eventFlyerUploadStatus" style="font-size:0.76rem; color:#4a5568; margin-bottom:0.45rem;">※ PDF・画像（iPhoneのHEICも可／8MBまで）に対応しています</div>
+                        <div style="display:flex; gap:6px; align-items:center;">
+                            <input type="url" id="eventAttachmentUrl" placeholder="またはGoogleドライブ等のPDF共有URLを直接貼り付け" style="flex:1; padding:0.44rem 0.6rem; font-size:0.82rem;">
+                            <button type="button" id="clearEventAttachmentBtn" title="添付をクリア" style="background:#edf2f7; color:#4a5568; border:1px solid #cbd5e0; border-radius:6px; padding:0.44rem 0.65rem; font-size:0.78rem; cursor:pointer; white-space:nowrap;">クリア</button>
+                        </div>
+                        <input type="hidden" id="eventAttachmentName">
+                        <input type="hidden" id="eventAttachmentType">
+                    </div>
+                </details>
+
+                <!-- 折りたたみ2: 詳細設定 -->
+                <details id="eventAdvancedDetails" class="event-accordion">
+                    <summary>
+                        <span><i class="fas fa-sliders-h" style="color:#475569; margin-right:6px;"></i>詳細設定（定員・対象者・バッジ文字）</span>
+                        <span class="event-acc-badge">自動設定中</span>
+                    </summary>
+                    <div class="event-accordion-body">
+                        <div class="event-row-2col">
+                            <div class="form-group">
+                                <label for="eventCapacity">定員（空欄または0で無制限）</label>
+                                <input type="number" id="eventCapacity" min="0" placeholder="無制限">
+                            </div>
+                            <div class="form-group">
+                                <label for="eventTargetAudience">対象者・参加条件（任意）</label>
+                                <input type="text" id="eventTargetAudience" placeholder="例：全員歓迎（B4・院生推奨）">
+                            </div>
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label for="eventBadgeText">バッジ表示文字（変更したい場合のみ編集）</label>
+                            <input type="text" id="eventBadgeText" maxlength="16" placeholder="選択した用途名が自動入力されます">
+                        </div>
+                    </div>
+                </details>
+
+                <!-- システム管理者専用（隠しオプション：タイトルをダブルクリック / Alt+Shift+D / MiyamotoAdminコマンドで表示） -->
+                <div id="eventAdminSecretNoticeBox" class="event-secret-notice-box" style="display:none;">
+                    <div class="event-secret-notice-head">
+                        <span><i class="fas fa-terminal" style="margin-right:4px;"></i>管理者コマンド設定：掲示終了期間</span>
+                        <button type="button" id="hideSecretNoticeBoxBtn" class="event-preset-reset-btn">隠す</button>
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label for="eventDisplayUntil">掲示終了日（指定日まで左サイドバー「今後のイベント」へ継続表示）</label>
+                        <div style="display:flex; gap:6px; align-items:center;">
+                            <input type="date" id="eventDisplayUntil" style="flex:1;">
+                            <button type="button" id="clearEventDisplayUntilBtn" style="background:#edf2f7; color:#4a5568; border:1px solid #cbd5e0; border-radius:6px; padding:0.44rem 0.65rem; font-size:0.78rem; cursor:pointer; white-space:nowrap;">解除</button>
+                        </div>
+                    </div>
+                    <div style="font-size:0.73rem; color:#64748b; margin-top:4px;">
+                        ※ 空欄の場合は通常のイベント通り、開催日まで表示されます。
+                    </div>
+                </div>
+
+                <div class="actions event-editor-sticky-footer">
+                    <button type="submit" class="submit-btn" style="background:#d45a28;">イベントを公開する</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Event / Workshop Detail & RSVP Modal -->
+    <div id="eventDetailModal" class="modal">
+        <div class="modal-content" style="max-width: 640px; padding-bottom: 1.25rem;">
+            <div class="modal-header">
+                <h3 id="eventDetailModalTitle"><i class="fas fa-chalkboard-teacher" style="color:#d45a28; margin-right:6px;"></i>イベント詳細</h3>
+                <button class="close-btn closeModal"><i class="fas fa-times"></i></button>
+            </div>
+            <div id="eventDetailBody" style="padding: 0.25rem 0;">
+                <!-- Populated by events.js -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Help & FAQ Guide Modal -->
+    <div id="helpGuideModal" class="modal">
+        <div class="modal-content" style="max-width: 720px; max-height: 88vh; display: flex; flex-direction: column;">
+            <div class="modal-header" style="flex-shrink: 0;">
+                <h3><i class="fas fa-question-circle" style="color: var(--color-primary); margin-right: 6px;"></i>使い方ガイド・よくある質問</h3>
+                <button class="close-btn closeModal"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="help-tabs" style="flex-shrink: 0;">
+                <button type="button" class="help-tab-btn active" data-help-tab="overview">ログイン有無の違い</button>
+                <button type="button" class="help-tab-btn" data-help-tab="booking">予約・修正・取消</button>
+                <button type="button" class="help-tab-btn" data-help-tab="password">パスワード忘れ</button>
+                <button type="button" class="help-tab-btn" data-help-tab="events">イベント・通知</button>
+            </div>
+            <div style="overflow-y: auto; padding: 0.75rem 0.25rem; flex: 1; line-height: 1.7; font-size: 0.9rem; color: #2d3748;">
+                <!-- Tab 1: ログイン有無の違いと注意点 -->
+                <div class="help-tab-panel" data-help-panel="overview">
+                    <p style="margin-top:0;">本システムは、<strong>研究室メンバー（ログイン利用）</strong>と<strong>研究室外の方・ゲスト（未ログイン利用）</strong>の両方に対応しています。</p>
+                    <table class="help-compare-table">
+                        <thead>
+                            <tr>
+                                <th>機能</th>
+                                <th>ログインあり<br><small>（研究室メンバー推奨）</small></th>
+                                <th>未ログイン<br><small>（ゲスト・研究室外）</small></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>カレンダー・空き枠の確認</td>
+                                <td>◎ 利用可</td>
+                                <td>◎ 利用可</td>
+                            </tr>
+                            <tr>
+                                <td>面談の新規予約・修正・取消</td>
+                                <td>◎ 本人と管理者のみ操作可<br><small>（自動入力あり）</small></td>
+                                <td>○ 利用可<br><small>（毎回手動入力）</small></td>
+                            </tr>
+                            <tr>
+                                <td>マイページ・過去の予約履歴</td>
+                                <td>◎ 利用可</td>
+                                <td>✕ 利用不可</td>
+                            </tr>
+                            <tr>
+                                <td>学生メモ・共有議事録の閲覧</td>
+                                <td>◎ 利用可</td>
+                                <td>✕ 利用不可</td>
+                            </tr>
+                            <tr>
+                                <td>プッシュ通知（前日・1時間前）</td>
+                                <td>◎ 設定可（複数端末OK）</td>
+                                <td>✕ 利用不可</td>
+                            </tr>
+                            <tr>
+                                <td>イベント参加希望</td>
+                                <td>◎ ワンクリック登録・取消</td>
+                                <td>○ 名前入力で登録・取消可</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div class="help-callout warn">
+                        <div class="help-callout-title">⚠️ 未ログイン（ゲスト）利用時の注意点</div>
+                        <div class="help-note-grid">
+                            <div class="help-note-item">
+                                <span class="help-note-tag">研究室メンバー</span>
+                                <span>誤操作防止・議事録・通知のため、<strong>ログインしての予約</strong>を推奨します。</span>
+                            </div>
+                            <div class="help-note-item">
+                                <span class="help-note-tag">修正・取消</span>
+                                <span><strong>同じブラウザ</strong>なら詳細画面からそのまま操作できます。<br><strong>別端末</strong>からは予約時の<strong>学籍番号</strong>で本人確認できます（第三者には非表示）。</span>
+                            </div>
+                            <div class="help-note-item">
+                                <span class="help-note-tag">メール通知</span>
+                                <span>完了・取消メールを受け取るには、<strong>メールアドレス欄</strong>をご入力ください。</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab 2: 予約・修正・取消 -->
+                <div class="help-tab-panel" data-help-panel="booking" style="display:none;">
+                    <h4 class="help-section-heading"><i class="far fa-calendar-check" style="margin-right:5px;"></i>面談を予約する</h4>
+                    <div class="help-step-cards">
+                        <div class="help-step-card">
+                            <span class="help-step-num">1</span>
+                            <span>カレンダー上の空きがある日付（緑・黄ドット）をクリックします。</span>
+                        </div>
+                        <div class="help-step-card">
+                            <span class="help-step-num">2</span>
+                            <span>希望時間帯の <strong>「予約する」</strong>（同席可は「予約(同席)」）をクリックします。<br><small style="color:#64748b;">※ <code>院生用</code> や <code>対面のみ</code> などのタグがある枠は条件もご確認ください。</small></span>
+                        </div>
+                        <div class="help-step-card">
+                            <span class="help-step-num">3</span>
+                            <span>開始時刻・所要時間・必要事項を入力し、<strong>「予約を確定する」</strong> を押せば完了です。</span>
+                        </div>
+                    </div>
+
+                    <h4 class="help-section-heading"><i class="fas fa-edit" style="margin-right:5px;"></i>予約を修正・取り消す</h4>
+                    <div class="help-step-cards">
+                        <div class="help-step-card">
+                            <span class="help-step-num">1</span>
+                            <span>次のいずれかから自分の予約詳細を開きます。<br><span class="help-inline-pills"><span>左サイドバー「あなたの予約」</span><span>右上「マイページ」</span><span>カレンダー該当日の「詳細」</span></span></span>
+                        </div>
+                        <div class="help-step-card">
+                            <span class="help-step-num">2</span>
+                            <span>詳細画面下の <strong>「修正する」</strong>（青）または <strong>「取り消す」</strong>（赤）を押します。</span>
+                        </div>
+                    </div>
+
+                    <div class="help-callout info">
+                        <div class="help-note-grid">
+                            <div class="help-note-item info">
+                                <span class="help-note-tag info">未ログイン予約</span>
+                                <span>別端末から開いた場合は「ご本人の予約を修正・取り消す」を押し、<br>予約時の<strong>学籍番号</strong>を入力すると操作できます。</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab 3: パスワード忘れ -->
+                <div class="help-tab-panel" data-help-panel="password" style="display:none;">
+                    <h4 class="help-section-heading"><i class="fas fa-key" style="margin-right:5px;"></i>パスワード再設定手順（自動メール）</h4>
+                    <div class="help-step-cards">
+                        <div class="help-step-card">
+                            <span class="help-step-num">1</span>
+                            <span>画面右上の <strong>「ログイン / 登録」</strong> を開きます。</span>
+                        </div>
+                        <div class="help-step-card">
+                            <span class="help-step-num">2</span>
+                            <span>ログインボタン下の <strong>「パスワードを忘れた方はこちら」</strong> をクリックします。</span>
+                        </div>
+                        <div class="help-step-card">
+                            <span class="help-step-num">3</span>
+                            <span>登録済みの <strong>メールアドレス</strong> または <strong>学籍番号</strong> を入力し、<strong>「再設定メールを送信」</strong> を押します。</span>
+                        </div>
+                        <div class="help-step-card">
+                            <span class="help-step-num">4</span>
+                            <span>届いたメールのリンクを開き、<strong>6文字以上</strong> の新しいパスワードを設定します。</span>
+                        </div>
+                    </div>
+                    <div class="help-callout info">
+                        <div class="help-callout-title info">💡 うまく届かない・開けないときは</div>
+                        <div class="help-note-grid">
+                            <div class="help-note-item info">
+                                <span class="help-note-tag info">メール確認</span>
+                                <span>迷惑メールフォルダに入っていないかご確認ください。</span>
+                            </div>
+                            <div class="help-note-item info">
+                                <span class="help-note-tag info">複数回送信</span>
+                                <span><strong>一番新しく届いたメール</strong>のリンクのみ有効です（古いリンクは期限切れ）。</span>
+                            </div>
+                            <div class="help-note-item info">
+                                <span class="help-note-tag info">ログイン方法</span>
+                                <span><strong>学籍番号</strong>・<strong>メールアドレス</strong>のどちらでもログインできます。</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div style="text-align:center; margin-top:0.85rem;">
+                        <button type="button" id="helpJumpPasswordResetBtn" class="submit-btn" style="max-width:300px; background:#3182ce; padding:0.65rem;">
+                            <i class="fas fa-key"></i> パスワード再設定画面を開く
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Tab 4: イベント・通知 -->
+                <div class="help-tab-panel" data-help-panel="events" style="display:none;">
+                    <h4 class="help-section-heading"><i class="fas fa-chalkboard-teacher" style="margin-right:5px;"></i>イベントへの参加希望</h4>
+                    <div class="help-step-cards">
+                        <div class="help-step-card">
+                            <span class="help-step-num">1</span>
+                            <span>カレンダー下部のイベントボタン、または左サイドバー <strong>「今後のイベント」</strong> をクリックします。</span>
+                        </div>
+                        <div class="help-step-card">
+                            <span class="help-step-num">2</span>
+                            <span>開催日時・場所（Zoom URL等）・チラシ・参加人数を確認できます。</span>
+                        </div>
+                        <div class="help-step-card">
+                            <span class="help-step-num">3</span>
+                            <span>画面下のフォームから <strong>「参加希望を登録」</strong> を押します（ログイン中は氏名等を自動入力）。</span>
+                        </div>
+                        <div class="help-step-card">
+                            <span class="help-step-num">4</span>
+                            <span>取り消す場合は、同じイベント詳細画面の <strong>「参加を取り消す」</strong> を押すだけです。</span>
+                        </div>
+                    </div>
+
+                    <h4 class="help-section-heading"><i class="fas fa-bell" style="margin-right:5px;"></i>リマインド通知</h4>
+                    <div class="help-callout info" style="margin-top:0.4rem;">
+                        <div class="help-note-grid">
+                            <div class="help-note-item info">
+                                <span class="help-note-tag info">メール通知</span>
+                                <span>予約・取消時に自動送信され、<strong>前日18時頃</strong>にもリマインドメールが届きます。</span>
+                            </div>
+                            <div class="help-note-item info">
+                                <span class="help-note-tag info">プッシュ通知</span>
+                                <span>ログイン後、右上の <strong>🔔アイコン</strong> から有効にすると、<strong>前日18時＆1時間前</strong>に届きます。<br><small style="color:#4a5568;">※ iPhone（Safari）は「ホーム画面に追加」してから有効化してください。</small></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="help-guide-links-bar" style="flex-shrink: 0;">
+                <a href="guides/student.html" target="_blank" rel="noopener noreferrer" class="help-guide-link-btn student">
+                    <i class="fas fa-book-open"></i> 学生向け詳細ガイド（別タブ）
+                </a>
+                <div id="helpAdminGuideLinks" style="display:none; gap:6px; flex-wrap:wrap;">
+                    <a href="guides/admin.html" target="_blank" rel="noopener noreferrer" class="help-guide-link-btn admin">
+                        <i class="fas fa-tools"></i> 管理者操作ガイド
+                    </a>
+                    <a href="guides/architecture.html" target="_blank" rel="noopener noreferrer" class="help-guide-link-btn tech">
+                        <i class="fas fa-server"></i> システム仕組み解説
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Update Notice / Changelog Modal -->
+    <div id="updateNoticeModal" class="modal">
+        <div class="modal-content" style="max-width: 680px; max-height: 86vh; display: flex; flex-direction: column;">
+            <div class="modal-header" style="flex-shrink: 0;">
+                <h3><i class="fas fa-bullhorn" style="color: var(--color-primary); margin-right: 6px;"></i>アップデート・お知らせ</h3>
+                <button class="close-btn closeModal"><i class="fas fa-times"></i></button>
+            </div>
+            <div id="updateNoticeTabs" class="help-tabs" style="display:none; flex-shrink: 0;">
+                <button type="button" class="update-tab-btn active" data-update-tab="student">利用者向け</button>
+                <button type="button" class="update-tab-btn" data-update-tab="admin">管理者向け</button>
+            </div>
+            <div class="update-notice-scroll">
+                <div class="update-release-banner">
+                    <span class="update-release-date">2026年12月 アップデート</span>
+                    <span class="update-release-sub">より見やすく・使いやすく大幅改善しました</span>
+                </div>
+
+                <!-- 利用者向け更新情報 -->
+                <div class="update-tab-panel" data-update-panel="student">
+                    <div class="update-card-list">
+                        <div class="update-card">
+                            <div class="update-card-title"><i class="fas fa-bolt"></i> リアルタイム同期で画面がサクサク快適に</div>
+                            <p>予約の登録・取消や空き枠の変更が、再読み込みなしで即座にカレンダーへ反映されるようになりました。</p>
+                        </div>
+                        <div class="update-card">
+                            <div class="update-card-title"><i class="fas fa-chalkboard-teacher"></i> イベント閲覧・参加希望 ＆ チラシPDF表示に対応</div>
+                            <p>カレンダー下段のイベントボタンや左サイドバー「今後のイベント」から、日時・場所・添付チラシ（PDF/画像）の確認や参加希望の登録・取消ができます。</p>
+                        </div>
+                        <div class="update-card">
+                            <div class="update-card-title"><i class="fas fa-user-graduate"></i> 学年に合わせた空き枠表示 ＆ 条件チェック</div>
+                            <p>ログイン中は登録学年に合う残枠数を優先表示します（例：<code>残3枠 (全6)</code>）。対象外タグ枠や形式（対面のみ／リモート）と異なる条件を選んだ際も事前に確認メッセージでお知らせします。</p>
+                        </div>
+                        <div class="update-card">
+                            <div class="update-card-title"><i class="far fa-calendar-alt"></i> 1画面に収まるカレンダー ＆ ホバー時限一覧</div>
+                            <p>面談予約エリアとイベントボタンを上下に分けて押し間違いを防止。PCでは日付にマウスを重ねるだけで1限〜6限の空き状況とタグを一覧確認できます。</p>
+                        </div>
+                        <div class="update-card">
+                            <div class="update-card-title"><i class="fas fa-key"></i> パスワード自動再設定 ＆ 使い方ガイドを新設</div>
+                            <p>ログイン画面から自分でパスワード再設定メールを送れるようになりました。また、右上の「使い方・FAQ」や学生向け詳細ガイドから操作手順をいつでも確認できます。</p>
+                        </div>
+                        <div class="update-card">
+                            <div class="update-card-title"><i class="fas fa-shield-alt"></i> 未ログイン（ゲスト）予約の学籍番号保護</div>
+                            <p>未ログイン予約の学籍番号は第三者には非表示になり、別端末からの修正・取消は予約時の学籍番号による本人確認に強化しました。</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 管理者向け更新情報（管理者モード時のみタブ表示） -->
+                <div class="update-tab-panel" data-update-panel="admin" style="display:none;">
+                    <div class="update-card-list">
+                        <div class="update-card">
+                            <div class="update-card-title"><i class="fas fa-th"></i> 日別設定を3タブ統合UIへ刷新（枠開放＋タグ同時設定）</div>
+                            <p>タグを選んで時間枠をクリックするだけで枠開放とタグ付けを同時に完了できます。「先週の同曜日をコピー（タグ込み）」、予約済み枠の<code>🔒</code>誤閉鎖防止、カスタムタグの登録・色変更（既存枠へ自動反映）にも対応しました。</p>
+                        </div>
+                        <div class="update-card">
+                            <div class="update-card-title"><i class="fas fa-calendar-plus"></i> イベント作成の時限1クリック ＆ チラシ自動保存</div>
+                            <p>「時限で選ぶ（1限〜6限・終日）」で時刻を素早く設定でき、チラシPDF/画像（8MBまで）は Google ドライブへ自動保存されます。「用途を登録・編集」から用途名・色を自由に追加・変更でき、既存イベントにも自動反映されます。</p>
+                        </div>
+                        <div class="update-card">
+                            <div class="update-card-title"><i class="fas fa-chart-bar"></i> 過去実績・利用サマリー・学生履歴・過去データ整理</div>
+                            <p>過去日の予約件数・開放枠数もカレンダー上で確認でき、左サイドバーから利用サマリー、学生別履歴、1年以上前の予約のCSV保存＆一括整理へすぐアクセスできます。</p>
+                        </div>
+                        <div class="update-card">
+                            <div class="update-card-title"><i class="fas fa-book"></i> 教員用非公開メモ保護 ＆ 管理者向けガイド2種を新設</div>
+                            <p>教員用メモはデータベース権限で学生から完全に保護されています。図解付きの「管理者操作ガイド」と「システム仕組み解説」を管理メニューからいつでも閲覧できます。</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="help-guide-links-bar" style="flex-shrink: 0;">
+                <a href="guides/student.html" target="_blank" rel="noopener noreferrer" class="help-guide-link-btn student">
+                    <i class="fas fa-book-open"></i> 学生向け詳細ガイド
+                </a>
+                <a id="updateNoticeAdminGuideLink" href="guides/admin.html" target="_blank" rel="noopener noreferrer" class="help-guide-link-btn admin" style="display:none;">
+                    <i class="fas fa-tools"></i> 管理者操作ガイド
+                </a>
+            </div>
+        </div>
+    </div>
+
     <!-- Modular Application Scripts (file:// direct-open & GitHub Pages compatible) -->
-    <script src="js/config.js?v=2.2"></script>
-    <script src="js/utils.js?v=2.2"></script>
-    <script src="js/store.js?v=2.2"></script>
-    <script src="js/firebase-db.js?v=2.2"></script>
-    <script src="js/api.js?v=2.2"></script>
-    <script src="js/calendar.js?v=2.2"></script>
-    <script src="js/booking.js?v=2.2"></script>
-    <script src="js/auth.js?v=2.2"></script>
-    <script src="js/admin.js?v=2.2"></script>
-    <script src="js/summary.js?v=2.2"></script>
-    <script src="js/main.js?v=2.2"></script>
+    <script src="js/config.js?v=6.3"></script>
+    <script src="js/utils.js?v=6.5"></script>
+    <script src="js/store.js?v=6.6"></script>
+    <script src="js/firebase-db.js?v=7.0"></script>
+    <script src="js/api.js?v=5.8"></script>
+    <script src="js/calendar.js?v=6.6"></script>
+    <script src="js/booking.js?v=6.6"></script>
+    <script src="js/events.js?v=7.1"></script>
+    <script src="js/help.js?v=6.7"></script>
+    <script src="js/auth.js?v=7.0"></script>
+    <script src="js/admin.js?v=6.6"></script>
+    <script src="js/summary.js?v=4.0"></script>
+    <script src="js/main.js?v=7.0"></script>
 </body>
 
 </html>

@@ -142,6 +142,10 @@
         if (summaryModal && summaryModal.classList.contains('show') && App.summary) {
             App.summary.renderUsageSummary();
         }
+        if (App.events) {
+            App.events.renderSidebarEvents();
+            App.events.refreshOpenEventDetailModal();
+        }
     };
 
     // 公開コレクションのリアルタイム購読（ログイン不要で即時起動）
@@ -150,10 +154,19 @@
         stopPublicListeners();
 
         const syncBtn = document.getElementById('syncDataBtn');
-        const markOnline = () => { if (syncBtn) syncBtn.classList.remove('sync-error', 'syncing'); };
+        const markOnline = () => {
+            if (syncBtn) {
+                syncBtn.classList.remove('sync-error', 'syncing');
+                syncBtn.style.display = 'none';
+            }
+        };
         const markError = (err) => {
             console.error('Firestore listener error:', err);
-            if (syncBtn) syncBtn.classList.add('sync-error');
+            if (syncBtn) {
+                syncBtn.classList.add('sync-error');
+                syncBtn.style.display = 'inline-block';
+                syncBtn.innerHTML = '<i class="fas fa-sync-alt"></i> 再接続';
+            }
         };
 
         // 1. reservations
@@ -194,6 +207,10 @@
                 });
                 App.store.setDateConfig(cfgMap);
                 if (App.calendar) App.calendar.renderCalendar(App.state.currentDate);
+                if (App.events) {
+                    App.events.renderSidebarEvents();
+                    App.events.refreshOpenEventDetailModal();
+                }
                 markOnline();
             }, markError)
         );
@@ -211,6 +228,37 @@
                     App.admin.renderOwnerList();
                 }
             }, (err) => console.warn('admins public listener skipped (rules update needed):', err.message))
+        );
+
+        // 5. events（ワークショップ・イベント一覧）
+        publicUnsubs.push(
+            sdk.firestore.onSnapshot(getColRef(sdk, 'events'), (snap) => {
+                const list = [];
+                snap.forEach(docSnap => {
+                    list.push({ eventId: docSnap.id, ...docSnap.data() });
+                });
+                list.sort((a, b) => {
+                    const da = `${a.date || ''} ${a.startTime || ''}`;
+                    const db = `${b.date || ''} ${b.startTime || ''}`;
+                    return da.localeCompare(db);
+                });
+                App.store.setEvents(list);
+                refreshVisibleViews();
+                markOnline();
+            }, (err) => console.warn('events listener skipped (rules update needed):', err.message))
+        );
+
+        // 6. eventRegistrations（イベント参加希望一覧）
+        publicUnsubs.push(
+            sdk.firestore.onSnapshot(getColRef(sdk, 'eventRegistrations'), (snap) => {
+                const list = [];
+                snap.forEach(docSnap => {
+                    list.push({ regId: docSnap.id, ...docSnap.data() });
+                });
+                App.store.setEventRegistrations(list);
+                refreshVisibleViews();
+                markOnline();
+            }, (err) => console.warn('eventRegistrations listener skipped (rules update needed):', err.message))
         );
     };
 
@@ -351,7 +399,7 @@
         });
     };
 
-    // 裏方GASへメール送信だけ非同期依頼（画面応答を待たせない）
+    // 裏方GASへメール送信だけ非同期依頼（テストモード中は誤送信防止のため自動スキップ）
     const fireEmailViaGas = (notification) => {
         if (!notification || (!notification.to && !notification.cc)) return;
         const payload = {
@@ -361,6 +409,10 @@
             subject: notification.subject || '【宮本研予約システム】通知',
             body: notification.body || ''
         };
+        if (isTestMode()) {
+            console.log('🧪 [TEST MODE] 実メール送信をスキップしました（本番の先生・学生へは飛びません）:', payload);
+            return;
+        }
         fetch(App.GAS_API_URL, {
             method: 'POST',
             mode: 'no-cors',
@@ -385,14 +437,15 @@
     // ==========================================================
     // 予約トランザクション（未ログインゲストも対応＋同時予約の二重ブッキング防止）
     // ==========================================================
+    const guestStorageKey = () => (isTestMode() ? 'test_miyamoto_guest_res_ids' : 'miyamoto_guest_res_ids');
     const getGuestResIds = () => {
-        try { return JSON.parse(localStorage.getItem('miyamoto_guest_res_ids') || '[]'); } catch (e) { return []; }
+        try { return JSON.parse(localStorage.getItem(guestStorageKey()) || '[]'); } catch (e) { return []; }
     };
     const rememberGuestResId = (resId) => {
         const ids = getGuestResIds();
         if (!ids.includes(resId)) {
             ids.push(resId);
-            localStorage.setItem('miyamoto_guest_res_ids', JSON.stringify(ids.slice(-50)));
+            localStorage.setItem(guestStorageKey(), JSON.stringify(ids.slice(-50)));
         }
     };
 
@@ -403,6 +456,18 @@
 
         if (!date || !Array.isArray(newSlots) || newSlots.length === 0) {
             return { success: false, error: '予約パラメータが不正です。' };
+        }
+
+        // イベントによる自動確保枠との重複チェック
+        const blockingEvents = App.store.getBlockingEventsForDate(date);
+        for (const reqSlot of newSlots) {
+            const hitEvt = blockingEvents.find(ev => Array.isArray(ev.slots) && ev.slots.includes(reqSlot));
+            if (hitEvt) {
+                return {
+                    success: false,
+                    error: `選択された時間帯（${reqSlot}）はイベント「${hitEvt.title}」開催中のため通常面談は予約できません。`
+                };
+            }
         }
 
         const oldResId = (originalResId || originalTimestamp)
@@ -1014,6 +1079,226 @@
         }, { merge: true });
     };
 
+    // ==========================================================
+    // イベント・ワークショップ管理 ＆ 参加希望（RSVP）
+    // ==========================================================
+    const guestEventRegKey = () => (isTestMode() ? 'test_miyamoto_guest_event_regs' : 'miyamoto_guest_event_regs');
+    const getGuestEventRegIds = () => {
+        try { return JSON.parse(localStorage.getItem(guestEventRegKey()) || '[]'); } catch (e) { return []; }
+    };
+    const rememberGuestEventRegId = (regId) => {
+        const ids = getGuestEventRegIds();
+        if (!ids.includes(regId)) {
+            ids.push(regId);
+            localStorage.setItem(guestEventRegKey(), JSON.stringify(ids.slice(-100)));
+        }
+    };
+
+    const saveEvent = async (eventData) => {
+        const sdk = await waitForSdk();
+        const fbUser = sdk.auth.currentUser;
+        if (!fbUser || !App.state.isAdminMode) {
+            return { success: false, error: 'イベントの作成・編集には管理者ログインが必要です。' };
+        }
+        try {
+            const eventId = eventData.eventId || `evt_${String(eventData.date || '').replace(/-/g, '')}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            const docObj = {
+                eventId,
+                date: String(eventData.date || ''),
+                displayUntil: String(eventData.displayUntil || '').trim(),
+                startTime: String(eventData.startTime || ''),
+                endTime: String(eventData.endTime || ''),
+                slots: Array.isArray(eventData.slots) ? [...eventData.slots].sort() : [],
+                title: String(eventData.title || '').trim(),
+                category: String(eventData.category || 'workshop'),
+                presetId: String(eventData.presetId || ''),
+                badgeText: String(eventData.badgeText || '').trim(),
+                badgeColor: String(eventData.badgeColor || 'terracotta'),
+                description: String(eventData.description || '').trim(),
+                location: String(eventData.location || '').trim(),
+                targetAudience: String(eventData.targetAudience || '').trim(),
+                attachmentUrl: String(eventData.attachmentUrl || '').trim(),
+                attachmentName: String(eventData.attachmentName || '').trim(),
+                attachmentType: String(eventData.attachmentType || '').trim(),
+                capacity: Number(eventData.capacity) > 0 ? Number(eventData.capacity) : 0,
+                allowRegistration: eventData.allowRegistration !== false,
+                blockSlots: eventData.blockSlots !== false,
+                createdBy: eventData.createdBy || fbUser.uid,
+                createdAt: eventData.createdAt || new Date().toISOString(),
+                updatedAt: new Date().toISOString()
+            };
+            await sdk.firestore.setDoc(getDocRef(sdk, 'events', eventId), docObj);
+            return { success: true, eventId };
+        } catch (err) {
+            console.error('saveEvent failed:', err);
+            return { success: false, error: translateAuthError(err) };
+        }
+    };
+
+    const deleteEvent = async (eventId) => {
+        const sdk = await waitForSdk();
+        if (!sdk.auth.currentUser || !App.state.isAdminMode) {
+            return { success: false, error: 'イベントの削除には管理者ログインが必要です。' };
+        }
+        try {
+            const batch = sdk.firestore.writeBatch(sdk.db);
+            batch.delete(getDocRef(sdk, 'events', eventId));
+            // 紐づく参加希望レコードも一緒に削除
+            const regs = App.store.getRegistrationsForEvent(eventId);
+            regs.forEach(r => {
+                if (r.regId) batch.delete(getDocRef(sdk, 'eventRegistrations', r.regId));
+            });
+            await batch.commit();
+            return { success: true };
+        } catch (err) {
+            console.error('deleteEvent failed:', err);
+            return { success: false, error: translateAuthError(err) };
+        }
+    };
+
+    const registerForEvent = async ({ eventId, name, studentId, comment }) => {
+        const sdk = await waitForSdk();
+        const fbUser = sdk.auth.currentUser;
+        const actorUid = fbUser ? fbUser.uid : '';
+        const cleanName = String(name || '').trim();
+        const cleanSid = String(studentId || '').trim();
+        if (!eventId || !cleanName) {
+            return { success: false, error: 'お名前を入力してください。' };
+        }
+
+        const eventObj = App.store.getEvents().find(e => e.eventId === eventId);
+        if (!eventObj) return { success: false, error: 'イベントが見つかりませんでした。' };
+        if (eventObj.allowRegistration === false) return { success: false, error: 'このイベントは参加申込を受け付けていません。' };
+
+        const existingRegs = App.store.getRegistrationsForEvent(eventId);
+        // 重複申込チェック
+        const already = existingRegs.find(r =>
+            (actorUid && r.uid === actorUid) ||
+            (cleanSid && r.studentId && normalizeStudentId(r.studentId) === normalizeStudentId(cleanSid))
+        );
+        if (already) {
+            return { success: false, error: 'すでに参加希望を登録済みです。' };
+        }
+        if (eventObj.capacity > 0 && existingRegs.length >= eventObj.capacity) {
+            return { success: false, error: `定員（${eventObj.capacity}名）に達しているため申込できません。` };
+        }
+
+        try {
+            const regId = actorUid
+                ? `${eventId}__${actorUid}`
+                : `${eventId}__guest_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            const regObj = {
+                regId,
+                eventId,
+                date: eventObj.date || '',
+                uid: actorUid,
+                name: cleanName,
+                studentId: cleanSid,
+                comment: String(comment || '').trim(),
+                joinedAt: new Date().toISOString()
+            };
+            await sdk.firestore.setDoc(getDocRef(sdk, 'eventRegistrations', regId), regObj);
+            if (!actorUid) rememberGuestEventRegId(regId);
+            return { success: true, regId };
+        } catch (err) {
+            console.error('registerForEvent failed:', err);
+            return { success: false, error: translateAuthError(err) };
+        }
+    };
+
+    const cancelEventRegistration = async (regId) => {
+        const sdk = await waitForSdk();
+        if (!regId) return { success: false, error: '参加登録が特定できません。' };
+        try {
+            await sdk.firestore.deleteDoc(getDocRef(sdk, 'eventRegistrations', regId));
+            return { success: true };
+        } catch (err) {
+            console.error('cancelEventRegistration failed:', err);
+            return { success: false, error: translateAuthError(err) };
+        }
+    };
+
+    // 管理者専用：イベントチラシPDF・画像をGAS経由でGoogleドライブへアップロード（0円・遅延なし）
+    const uploadEventFile = async (file) => {
+        const sdk = await waitForSdk();
+        const fbUser = sdk.auth.currentUser;
+        if (!fbUser || !App.state.isAdminMode) {
+            return { success: false, error: 'ファイルのアップロードには管理者ログインが必要です。' };
+        }
+        if (!file) {
+            return { success: false, error: 'アップロードするファイルを選択してください。' };
+        }
+        const MAX_BYTES = 8 * 1024 * 1024;
+        if (file.size > MAX_BYTES) {
+            return { success: false, error: 'ファイルサイズは 8MB 以下にしてください。' };
+        }
+
+        const extMap = {
+            pdf: 'application/pdf',
+            png: 'image/png',
+            jpg: 'image/jpeg',
+            jpeg: 'image/jpeg',
+            webp: 'image/webp'
+        };
+        const ext = String(file.name || '').split('.').pop().toLowerCase();
+        const mimeType = (file.type && ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].includes(file.type.toLowerCase()))
+            ? file.type.toLowerCase()
+            : (extMap[ext] || '');
+        if (!mimeType) {
+            return { success: false, error: '対応形式は PDF / PNG / JPEG / WebP です。' };
+        }
+
+        const base64Data = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+                const res = String(reader.result || '');
+                const idx = res.indexOf(',');
+                resolve(idx >= 0 ? res.slice(idx + 1) : res);
+            };
+            reader.onerror = () => reject(new Error('ファイルの読み込みに失敗しました。'));
+            reader.readAsDataURL(file);
+        });
+
+        const idToken = await fbUser.getIdToken();
+        // V3バックエンドGAS（本番URL）へ送信（ドライブ保存のみで本番DBには干渉しないためテスト環境からも利用可）
+        const gasBaseUrl = (App.ENV_CONFIG && App.ENV_CONFIG.URLS && App.ENV_CONFIG.URLS.production) || App.GAS_API_URL;
+        const controller = new AbortController();
+        const timerId = setTimeout(() => controller.abort(), 60000);
+        try {
+            const url = `${gasBaseUrl}${gasBaseUrl.includes('?') ? '&' : '?'}cb=${Date.now()}`;
+            const response = await fetch(url, {
+                method: 'POST',
+                redirect: 'follow',
+                signal: controller.signal,
+                headers: { 'Content-Type': 'text/plain' },
+                body: JSON.stringify({
+                    action: 'uploadEventFile',
+                    idToken,
+                    fileName: file.name,
+                    mimeType,
+                    base64Data
+                })
+            });
+            clearTimeout(timerId);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const json = await response.json();
+            if (json && !json.success && String(json.error || '').includes('Unsupported action')) {
+                return {
+                    success: false,
+                    error: 'GASバックエンドが最新版(v3.2)に未更新です。Apps Scriptへ最新の GAS_V3_Firestore_Backend.js を反映して新バージョンデプロイするか、下の欄にGoogleドライブの共有URLを直接貼り付けてください。'
+                };
+            }
+            return json;
+        } catch (err) {
+            clearTimeout(timerId);
+            console.error('uploadEventFile failed:', err);
+            if (err && err.name === 'AbortError') {
+                return { success: false, error: 'アップロードがタイムアウトしました。ファイルサイズを小さくして再度お試しください。' };
+            }
+            return { success: false, error: `アップロード通信に失敗しました: ${err.message || err}` };
+        }
+    };
+
     const init = async () => {
         await startPublicListeners();
         await startAuthObserver();
@@ -1046,6 +1331,12 @@
         cleanupOldReservations,
         saveFcmToken,
         deleteFcmToken,
-        getGuestResIds
+        getGuestResIds,
+        saveEvent,
+        deleteEvent,
+        registerForEvent,
+        cancelEventRegistration,
+        uploadEventFile,
+        getGuestEventRegIds
     };
 })(window);

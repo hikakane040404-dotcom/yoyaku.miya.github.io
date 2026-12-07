@@ -170,6 +170,170 @@
         }, 3000);
     };
 
+    // タグ文字列から対象学年・開催形式の条件を解析
+    const parseTagConstraint = (tag) => {
+        const label = String((tag && tag.label) || '').trim();
+        if (!label) return { allowedGrades: null, requiredFormat: null, label: '' };
+
+        const grades = new Set();
+        const hasSpecificM = /M1|M2/i.test(label);
+        if (/B3|学部3|配属/i.test(label)) grades.add('B3');
+        if (/B4|学部4|卒論/i.test(label)) grades.add('B4');
+        if (/M1/i.test(label)) grades.add('M1');
+        if (/M2/i.test(label)) grades.add('M2');
+        if (/(?:^|[^A-Za-z])D(?:[1-3])?(?:[^A-Za-z]|$)|博士|ドクター/.test(label)) grades.add('D');
+
+        if (!hasSpecificM) {
+            if (/修士|修論/.test(label)) {
+                grades.add('M1');
+                grades.add('M2');
+            }
+            if (/院生|大学院/.test(label)) {
+                grades.add('M1');
+                grades.add('M2');
+                grades.add('D');
+            }
+        }
+
+        let requiredFormat = null;
+        if (/対面/.test(label)) requiredFormat = 'presential';
+        else if (/リモート|オンライン|zoom|teams/i.test(label)) requiredFormat = 'remote';
+
+        return {
+            allowedGrades: grades.size > 0 ? Array.from(grades) : null,
+            requiredFormat,
+            label
+        };
+    };
+
+    // 枠タグとユーザーの学年・選択形式の不一致をチェック
+    const checkSlotTagMismatch = (tag, userGrade = null, selectedFormat = null) => {
+        const parsed = parseTagConstraint(tag);
+        const messages = [];
+        let gradeMismatch = false;
+        let formatMismatch = false;
+
+        if (parsed.allowedGrades && userGrade) {
+            if (!parsed.allowedGrades.includes(userGrade)) {
+                gradeMismatch = true;
+                const gLabel = (App.GRADE_DISPLAY && App.GRADE_DISPLAY[userGrade]) || userGrade;
+                messages.push(`「${parsed.label}」枠です（あなたの登録学年: ${gLabel}）`);
+            }
+        }
+
+        if (parsed.requiredFormat && selectedFormat) {
+            if (parsed.requiredFormat !== selectedFormat) {
+                formatMismatch = true;
+                messages.push(`「${parsed.label}」枠です（選択中の形式: ${translateFormat(selectedFormat)}）`);
+            }
+        }
+
+        return {
+            gradeMismatch,
+            formatMismatch,
+            hasMismatch: gradeMismatch || formatMismatch,
+            messages,
+            allowedGrades: parsed.allowedGrades,
+            requiredFormat: parsed.requiredFormat,
+            label: parsed.label
+        };
+    };
+
+    // 共通：［● ▾］ボタンから11色のミニカラーパレットをポップアップ表示
+    let activeColorPopover = null;
+    let activeColorPopoverAnchor = null;
+    let popoverCleanupFn = null;
+
+    const closeColorPickerPopover = () => {
+        if (activeColorPopover) {
+            activeColorPopover.remove();
+            activeColorPopover = null;
+        }
+        if (activeColorPopoverAnchor) {
+            activeColorPopoverAnchor.classList.remove('open');
+            activeColorPopoverAnchor = null;
+        }
+        if (popoverCleanupFn) {
+            popoverCleanupFn();
+            popoverCleanupFn = null;
+        }
+    };
+
+    const openColorPickerPopover = (anchorBtn, currentColorKey, onSelect) => {
+        if (!anchorBtn) return;
+        const wasSameAnchor = (activeColorPopoverAnchor === anchorBtn);
+        closeColorPickerPopover();
+        if (wasSameAnchor) return;
+
+        const colorOrder = (App.EVENT_COLOR_ORDER && App.EVENT_COLOR_ORDER.length > 0)
+            ? App.EVENT_COLOR_ORDER
+            : Object.keys(App.TAG_COLORS || {});
+
+        const pop = document.createElement('div');
+        pop.className = 'color-picker-popover';
+        pop.style.zIndex = '20000';
+        pop.setAttribute('role', 'listbox');
+        pop.setAttribute('aria-label', 'カラー選択');
+
+        colorOrder.forEach(cKey => {
+            const pal = (App.TAG_COLORS && App.TAG_COLORS[cKey]) || App.TAG_COLORS.indigo;
+            const sw = document.createElement('button');
+            sw.type = 'button';
+            sw.className = 'color-popover-swatch' + (cKey === currentColorKey ? ' selected' : '');
+            sw.style.background = pal.solid;
+            sw.style.setProperty('--swatch-ring', pal.border);
+            sw.setAttribute('aria-label', cKey);
+            sw.innerHTML = '<i class="fas fa-check"></i>';
+            sw.addEventListener('click', (e) => {
+                e.stopPropagation();
+                closeColorPickerPopover();
+                if (typeof onSelect === 'function') onSelect(cKey);
+            });
+            pop.appendChild(sw);
+        });
+
+        document.body.appendChild(pop);
+        anchorBtn.classList.add('open');
+        activeColorPopover = pop;
+        activeColorPopoverAnchor = anchorBtn;
+
+        // 画面端からはみ出さない位置へ自動配置
+        const rect = anchorBtn.getBoundingClientRect();
+        const popRect = pop.getBoundingClientRect();
+        let left = rect.left;
+        if (left + popRect.width > window.innerWidth - 10) {
+            left = Math.max(10, window.innerWidth - popRect.width - 10);
+        }
+        let top = rect.bottom + 6;
+        if (top + popRect.height > window.innerHeight - 10) {
+            top = Math.max(10, rect.top - popRect.height - 6);
+        }
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+
+        const onOutsideClick = (e) => {
+            if (!pop.contains(e.target) && !anchorBtn.contains(e.target)) {
+                closeColorPickerPopover();
+            }
+        };
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') closeColorPickerPopover();
+        };
+        const onScrollOrResize = () => closeColorPickerPopover();
+
+        setTimeout(() => {
+            document.addEventListener('mousedown', onOutsideClick, true);
+            document.addEventListener('keydown', onKeyDown, true);
+            window.addEventListener('resize', onScrollOrResize);
+        }, 0);
+
+        popoverCleanupFn = () => {
+            document.removeEventListener('mousedown', onOutsideClick, true);
+            document.removeEventListener('keydown', onKeyDown, true);
+            window.removeEventListener('resize', onScrollOrResize);
+        };
+    };
+
     App.utils = {
         escapeHtml,
         toLocalYMD,
@@ -181,6 +345,10 @@
         groupReservations,
         getUniqueBookings,
         createNoteHtml,
+        parseTagConstraint,
+        checkSlotTagMismatch,
+        openColorPickerPopover,
+        closeColorPickerPopover,
         showSyncing,
         hideSyncing,
         showToast

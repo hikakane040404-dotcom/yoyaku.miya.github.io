@@ -204,18 +204,21 @@
 
     const saveDateConfig = (configMap, targetDateStr = null) => {
         App.store.setDateConfig(configMap);
+        let resultPromise = Promise.resolve({ success: true });
         if (useFs()) {
-            App.firebaseDb.saveDateConfig(configMap, targetDateStr);
+            resultPromise = App.firebaseDb.saveDateConfig(configMap, targetDateStr);
         } else if (targetDateStr) {
-            postAction({ action: 'updateDateConfig', date: targetDateStr, config: configMap[targetDateStr] || {} })
+            resultPromise = postAction({ action: 'updateDateConfig', date: targetDateStr, config: configMap[targetDateStr] || {} })
                 .then(res => {
                     if (res && res.success && res.updatedDateConfig) App.store.setDateConfig(res.updatedDateConfig);
+                    return res;
                 })
-                .catch(() => { });
+                .catch(err => ({ success: false, error: err?.message }));
         } else {
-            pushData('date_config', configMap);
+            resultPromise = pushData('date_config', configMap);
         }
         if (App.calendar) App.calendar.renderCalendar(App.state.currentDate);
+        return resultPromise;
     };
 
     App.api = {
@@ -283,6 +286,26 @@
 
         deleteOwner: (deleteIndex) => useFs()
             ? App.firebaseDb.deleteOwner(deleteIndex)
-            : postAction({ action: 'deleteOwner', deleteIndex })
+            : postAction({ action: 'deleteOwner', deleteIndex }),
+
+        saveEvent: (eventData) => useFs()
+            ? App.firebaseDb.saveEvent(eventData)
+            : Promise.resolve({ success: false, error: 'イベント機能はFirestoreモードでのみ利用可能です。' }),
+
+        deleteEvent: (eventId) => useFs()
+            ? App.firebaseDb.deleteEvent(eventId)
+            : Promise.resolve({ success: false, error: 'イベント機能はFirestoreモードでのみ利用可能です。' }),
+
+        registerForEvent: (params) => useFs()
+            ? App.firebaseDb.registerForEvent(params)
+            : Promise.resolve({ success: false, error: 'イベント参加機能はFirestoreモードでのみ利用可能です。' }),
+
+        cancelEventRegistration: (regId) => useFs()
+            ? App.firebaseDb.cancelEventRegistration(regId)
+            : Promise.resolve({ success: false, error: 'イベント参加取消はFirestoreモードでのみ利用可能です。' }),
+
+        uploadEventFile: (file) => useFs()
+            ? App.firebaseDb.uploadEventFile(file)
+            : Promise.resolve({ success: false, error: 'ファイルアップロードはFirestoreモードでのみ利用可能です。' })
     };
 })(window);

@@ -4,12 +4,24 @@
 (function (global) {
     const App = (global.MiyamotoApp = global.MiyamotoApp || {});
 
+    // URL に ?env=test が付いている場合は自動でテスト環境モードへ切替（config.js を書き換えずに安全検証可能）
+    const detectModeFromUrl = (defaultMode) => {
+        try {
+            if (global.location && global.location.search) {
+                const env = new URLSearchParams(global.location.search).get('env');
+                if (env === 'test') return 'test';
+                if (env === 'production' || env === 'prod') return 'production';
+            }
+        } catch (e) { }
+        return defaultMode;
+    };
+
     // 環境設定
     // - BACKEND: 'firestore' (Phase 2 リアルタイム版) | 'gas' (Phase 1 互換フォールバック)
-    // - MODE:    'test' (test_env/default & テストGAS) | 'production' (本番コレクション & 本番GAS)
+    // - MODE:    通常は 'production'（URL に ?env=test を付けると自動で 'test' になる）
     App.ENV_CONFIG = {
         BACKEND: 'firestore', // 'firestore' | 'gas'
-        MODE: 'production',   // 'test' | 'production'
+        MODE: detectModeFromUrl('production'), // 'test' | 'production'
         URLS: {
             test: 'https://script.google.com/macros/s/AKfycbxqKLR4wzO4RHEct7GOJkX0EpY-r3ow71HPpPdLcqVDDHQ9l2d-PyEsOSszYztcyZvn/exec',
             production: 'https://script.google.com/macros/s/AKfycbwRGv_X62H4NIMDvW_GLW9Efi7RGFbRm-DRqwrIcoZojmkxoChSaghR5Ma4D9CrC47aJQ/exec'
@@ -37,4 +49,59 @@
     App.GRADE_WEIGHT = { B3: 1, B4: 2, M1: 3, M2: 4, D: 5, Other: 99 };
     App.GRADE_DISPLAY = { B3: 'B3', B4: 'B4', M1: 'M1', M2: 'M2', D: 'D', Other: '他' };
     App.WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
+
+    // 属性マーク・イベント用カラーパレット（今後の拡張にも対応）
+    App.TAG_COLORS = {
+        terracotta: { bg: '#ffefe8', text: '#9a3412', border: '#ea8c55', solid: '#d45a28' },
+        orange:     { bg: '#ffedd5', text: '#9a3412', border: '#fb923c', solid: '#ea580c' },
+        amber:      { bg: '#fef3c7', text: '#92400e', border: '#f59e0b', solid: '#d97706' },
+        coral:      { bg: '#ffe4e6', text: '#9f1239', border: '#fb7185', solid: '#e15b64' },
+        rose:       { bg: '#fce7f3', text: '#881337', border: '#f472b6', solid: '#be185d' },
+        pink:       { bg: '#fce7f3', text: '#9d174d', border: '#f472b6', solid: '#db2777' },
+        purple:     { bg: '#f3e8ff', text: '#6b21a8', border: '#c084fc', solid: '#7c3aed' },
+        indigo:     { bg: '#e0e7ff', text: '#3730a3', border: '#818cf8', solid: '#4f46e5' },
+        blue:       { bg: '#dbeafe', text: '#1e40af', border: '#60a5fa', solid: '#2563eb' },
+        teal:       { bg: '#ccfbf1', text: '#115e59', border: '#2dd4bf', solid: '#0d9488' },
+        green:      { bg: '#dcfce7', text: '#166534', border: '#4ade80', solid: '#16a34a' }
+    };
+
+    // 日別・時間帯マークのプリセット（1クリック追加＋自由入力も可能）
+    App.DAY_TAG_PRESETS = [
+        { label: '院生用枠', color: 'indigo', defaultNote: '修士・博士課程の学生を優先する面談枠です。' },
+        { label: 'B4卒論優先', color: 'blue', defaultNote: '学部4年生の卒業論文相談を優先する枠です。' },
+        { label: 'B3相談・配属', color: 'green', defaultNote: '学部3年生向けの相談・面談枠です。' },
+        { label: '対面のみ', color: 'orange', defaultNote: 'この日は対面での面談のみ受け付けています。' },
+        { label: 'リモートのみ', color: 'teal', defaultNote: 'この日はオンライン（Zoom/Teams）のみ受け付けています。' }
+    ];
+
+    // イベント・ワークショップ種別（初期は暖色テラコッタ、他種別はひと目で見分けやすい別色相）
+    App.EVENT_CATEGORIES = {
+        workshop: { name: 'ワークショップ', shortLabel: 'WS', icon: 'fa-chalkboard-teacher', defaultColor: 'terracotta' },
+        seminar:  { name: 'ゼミ・勉強会', shortLabel: 'ゼミ', icon: 'fa-book-open', defaultColor: 'blue' },
+        grad:     { name: '院生向けイベント', shortLabel: '院生', icon: 'fa-user-graduate', defaultColor: 'purple' },
+        meeting:  { name: '全体会・連絡会', shortLabel: '全体会', icon: 'fa-users', defaultColor: 'green' },
+        other:    { name: 'その他イベント', shortLabel: 'イベント', icon: 'fa-star', defaultColor: 'rose' }
+    };
+
+    // イベント用途×カラーの初期プリセット（管理者がFirestore上で自由に追加・編集可能）
+    App.EVENT_COLOR_ORDER = [
+        'terracotta', 'blue', 'green', 'purple', 'rose',
+        'amber', 'teal', 'indigo', 'coral', 'orange', 'pink'
+    ];
+    App.DEFAULT_EVENT_COLOR_PRESETS = [
+        { id: 'ws',      color: 'terracotta', label: 'ワークショップ',   category: 'workshop' },
+        { id: 'seminar', color: 'blue',       label: 'ゼミ・勉強会',     category: 'seminar' },
+        { id: 'grad',    color: 'purple',     label: '院生向けイベント', category: 'grad' },
+        { id: 'meeting', color: 'green',      label: '全体会・連絡会',   category: 'meeting' },
+        { id: 'other',   color: 'rose',       label: 'その他イベント',   category: 'other' }
+    ];
+
+    // 時間枠タグの初期プリセット（管理者がFirestore上で自由に追加・編集可能）
+    App.DEFAULT_SLOT_TAG_PRESETS = [
+        { id: 'grad',     label: '院生用',   color: 'indigo' },
+        { id: 'b4',       label: 'B4卒論',   color: 'blue' },
+        { id: 'b3',       label: 'B3相談',   color: 'green' },
+        { id: 'inperson', label: '対面のみ', color: 'orange' },
+        { id: 'remote',   label: 'リモート', color: 'teal' }
+    ];
 })(window);

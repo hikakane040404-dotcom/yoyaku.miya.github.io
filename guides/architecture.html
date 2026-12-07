@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>システム仕組み・バックエンド解説書｜宮本研面談予約システム</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="guide.css?v=1.9">
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            if (window.mermaid) {
+                window.mermaid.initialize({
+                    startOnLoad: true,
+                    theme: 'base',
+                    securityLevel: 'loose',
+                    flowchart: {
+                        curve: 'stepAfter',
+                        htmlLabels: true,
+                        nodeSpacing: 45,
+                        rankSpacing: 60
+                    },
+                    themeVariables: {
+                        primaryColor: '#ffffff',
+                        primaryTextColor: '#1e293b',
+                        primaryBorderColor: '#475569',
+                        lineColor: '#475569',
+                        secondaryColor: '#f8fafc',
+                        tertiaryColor: '#f1f5f9',
+                        edgeLabelBackground: '#ffffff',
+                        fontFamily: '"Inter", "Noto Sans JP", sans-serif',
+                        fontSize: '13px'
+                    }
+                });
+            }
+
+            const lightbox = document.getElementById('diagramLightbox');
+            const stage = document.getElementById('diagramLightboxStage');
+            const titleEl = document.getElementById('diagramLightboxTitle');
+            const zoomLabel = document.getElementById('diagramZoomResetBtn');
+            let currentScale = 1.25;
+            let baseWidth = 960;
+
+            const applyZoom = () => {
+                const svg = stage && stage.querySelector('svg');
+                if (!svg) return;
+                svg.style.width = `${Math.round(baseWidth * currentScale)}px`;
+                if (zoomLabel) zoomLabel.textContent = `${Math.round(currentScale * 100)}%`;
+            };
+
+            const closeLightbox = () => {
+                if (lightbox) lightbox.classList.remove('show');
+                if (stage) stage.innerHTML = '';
+            };
+
+            document.querySelectorAll('.mermaid-box').forEach(box => {
+                box.addEventListener('click', () => {
+                    const svg = box.querySelector('svg');
+                    if (!svg || !lightbox || !stage) return;
+                    const cloned = svg.cloneNode(true);
+                    const vb = (svg.getAttribute('viewBox') || '').trim().split(/\s+/).map(Number);
+                    baseWidth = (vb.length === 4 && vb[2] > 0) ? Math.max(vb[2], 900) : Math.max(svg.getBoundingClientRect().width * 1.4, 960);
+                    cloned.removeAttribute('height');
+                    cloned.style.maxWidth = 'none';
+                    stage.innerHTML = '';
+                    stage.appendChild(cloned);
+
+                    if (titleEl) titleEl.textContent = box.dataset.diagramTitle || '図の拡大表示';
+                    lightbox.classList.add('show');
+
+                    const bodyEl = document.getElementById('diagramLightboxBody');
+                    const fitScale = bodyEl && bodyEl.clientWidth > 0
+                        ? Math.min(1.6, Math.max(1.15, (bodyEl.clientWidth - 48) / baseWidth))
+                        : 1.25;
+                    currentScale = Math.round(fitScale * 20) / 20;
+                    applyZoom();
+                });
+            });
+
+            document.getElementById('diagramZoomInBtn')?.addEventListener('click', () => {
+                currentScale = Math.min(2.5, Math.round((currentScale + 0.2) * 100) / 100);
+                applyZoom();
+            });
+            document.getElementById('diagramZoomOutBtn')?.addEventListener('click', () => {
+                currentScale = Math.max(0.5, Math.round((currentScale - 0.2) * 100) / 100);
+                applyZoom();
+            });
+            zoomLabel?.addEventListener('click', () => {
+                currentScale = 1.0;
+                applyZoom();
+            });
+            document.getElementById('diagramLightboxCloseBtn')?.addEventListener('click', closeLightbox);
+            lightbox?.addEventListener('click', (e) => {
+                if (e.target === lightbox) closeLightbox();
+            });
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && lightbox?.classList.contains('show')) closeLightbox();
+            });
+        });
+    </script>
+</head>
+<body>
+    <header class="guide-topbar">
+        <div class="guide-topbar-inner">
+            <div class="guide-brand">
+                <span class="guide-badge tech">管理者向け ②</span>
+                <h1>システム仕組み・バックエンド解説書</h1>
+            </div>
+            <div class="guide-nav-actions">
+                <a href="admin.html" class="guide-nav-link"><i class="fas fa-book"></i> 操作ガイド</a>
+                <a href="architecture.html" class="guide-nav-link active"><i class="fas fa-server"></i> 仕組み・技術解説</a>
+                <a href="student.html" class="guide-nav-link"><i class="fas fa-user-graduate"></i> 学生ガイド</a>
+                <button type="button" class="guide-nav-link" onclick="window.print()"><i class="fas fa-print"></i> 印刷</button>
+                <a href="../index.html" class="guide-nav-link"><i class="fas fa-arrow-left"></i> システムへ戻る</a>
+            </div>
+        </div>
+    </header>
+
+    <div class="guide-layout">
+        <aside class="guide-toc">
+            <div class="guide-toc-title">目次</div>
+            <ul>
+                <li><a href="#sec-overview">1. システム全体像</a></li>
+                <li><a href="#sec-files">2. フロントエンド構成</a></li>
+                <li><a href="#sec-firestore">3. Firestore構造と権限</a></li>
+                <li><a href="#sec-sequence">4. 予約トランザクション</a></li>
+                <li><a href="#sec-gas">5. 裏方GAS・自動トリガー</a></li>
+            </ul>
+        </aside>
+
+        <article class="guide-article">
+            <div class="guide-hero">
+                <h2><i class="fas fa-server" style="color:#0d9488; margin-right:8px;"></i>システム仕組み・バックエンド解説書（V4）</h2>
+                <div class="guide-meta">
+                    <span>最終更新：2026-12-07</span>
+                    <span>運用コスト：完全無料（0円固定・Firebase Sparkプラン）</span>
+                    <span>原本：<code>SYSTEM_ARCHITECTURE_V3.md</code></span>
+                </div>
+            </div>
+
+            <section id="sec-overview" class="guide-section">
+                <h3>1. システム全体像（どこが何を担当しているか）</h3>
+                <p>このシステムは、<strong>「画面（フロントエンド：GitHub Pages）」</strong>と<strong>「裏側（Firebase ＋ GAS ＋ Googleドライブ）」</strong>の役割を明確に分担し、維持費0円でリアルタイム同期を実現しています。</p>
+
+                <div class="mermaid-box" data-diagram-title="1. システム全体像" title="クリックで拡大表示">
+                    <span class="mermaid-zoom-hint no-print"><i class="fas fa-search-plus"></i> クリックで拡大</span>
+                    <div class="mermaid">
+flowchart TB
+    User["利用者ブラウザ<br/>(PC / スマホ / PWA)"]
+    Pages["GitHub Pages<br/>(HTML / CSS / js 13モジュール / guides)"]
+    Auth["Firebase Authentication<br/>(ログイン・パスワード暗号化・自動リセット)"]
+    DB["Firebase Firestore<br/>(リアルタイムDB・権限ルール)"]
+    FCM["Firebase Cloud Messaging<br/>(プッシュ通知配信)"]
+    GAS["Google Apps Script (V3.2)<br/>(裏方専用：メール・定期通知・バックアップ・PDF保存)"]
+    Sheet["Google スプレッドシート<br/>(日次自動バックアップ保管先)"]
+    Drive["Google ドライブ<br/>(イベントチラシPDF・画像保管先)"]
+
+    User -->|"1. 画面を読み込む"| Pages
+    User <-->|"2. ログイン認証"| Auth
+    User <-->|"3. 予約・枠・イベント・メモのリアルタイム同期<br/>(0.1〜0.3秒・リロード不要)"| DB
+    User -.->|"4. メール依頼 / 管理者チラシアップロード"| GAS
+    GAS -->|"5. 定期リマインド用に予約/ユーザー取得(:runQuery省エネ)"| DB
+    GAS -->|"6. 前日18時・1時間前プッシュ送信"| FCM
+    FCM -->|"7. スマホ・PCへ通知"| User
+    GAS -->|"8. 毎日深夜に自動バックアップ"| Sheet
+    GAS -->|"9. 管理者IDトークン検証後にチラシ保存"| Drive
+                    </div>
+                </div>
+
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>領域</th><th>使用サービス</th><th>役割</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td><strong>フロントエンド</strong></td><td>GitHub Pages（HTML / CSS / JS 13モジュール）</td><td>1画面カレンダー、学年連動残枠＆タグ警告、イベント詳細＆RSVP、管理者統合UI、ガイドページ</td></tr>
+                            <tr><td><strong>リアルタイムDB</strong></td><td>Firebase Firestore（Spark無料）</td><td>予約・開放枠・枠タグ・イベント＆参加希望・ユーザー・非公開メモの保存と即時同期</td></tr>
+                            <tr><td><strong>認証</strong></td><td>Firebase Authentication（Spark無料）</td><td>学生・管理者のログイン認証、パスワード暗号化、再設定メール自動送信</td></tr>
+                            <tr><td><strong>プッシュ通知</strong></td><td>Firebase Cloud Messaging（無料）</td><td>ブラウザ／スマホへの予約リマインダー通知</td></tr>
+                            <tr><td><strong>裏方バッチ＆資料保存</strong></td><td>Google Apps Script（V3.2）＋ Googleドライブ</td><td>メール送信、定期リマインド、スプレッドシート日次バックアップ、チラシPDF/画像の保存</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section id="sec-files" class="guide-section">
+                <h3>2. フロントエンドのファイル構成</h3>
+                <p>ローカル <code>file://</code> 直開きと GitHub Pages の両立のため、ES Modules ではなく <code>window.MiyamotoApp</code> 名前空間のクラシック <code>&lt;script&gt;</code> 構成を維持しています。</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>ファイル／フォルダ</th><th>役割</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td><code>index.html</code> / <code>style.css</code> / <code>user-grid.css</code></td><td>画面HTML骨格、Firebase SDK読み込み、全体UIスタイル（全モーダルSticky・右上<code>×</code>）</td></tr>
+                            <tr><td><code>js/config.js</code></td><td>環境切替（<code>BACKEND: 'firestore'</code> / <code>MODE: 'production'</code> 固定＋<code>?env=test</code> 自動切替）、時限定義・タグ＆イベントカテゴリ</td></tr>
+                            <tr><td><code>js/utils.js</code></td><td>XSS対策（<code>escapeHtml</code>）、日付計算、予約グルーピング、<strong>タグ条件解析＆不一致チェック</strong>、トースト表示</td></tr>
+                            <tr><td><code>js/store.js</code></td><td>ローカルキャッシュ管理（本番／テストでキー分離）、枠タグ集約ヘルパー（<code>getEffectiveTagsForDate</code>）</td></tr>
+                            <tr><td><code>js/firebase-db.js</code></td><td><strong>Firestore リアルタイム購読・トランザクション・Auth・イベントCRUD・GASチラシアップロードの中核</strong></td></tr>
+                            <tr><td><code>js/api.js</code></td><td>画面とバックエンドの橋渡し層（Firestore／GAS 切替インターフェース）</td></tr>
+                            <tr><td><code>js/calendar.js</code></td><td>1画面月間カレンダー（学年連動残枠・イベント名ボタン・時限別まとめツールチップ）、サイドバー描画</td></tr>
+                            <tr><td><code>js/booking.js</code></td><td>予約モーダル（イベント自動ブロック・枠タグ警告＆確認ダイアログ）、10分間隔自動調整、詳細/メモ、マイページ</td></tr>
+                            <tr><td><code>js/events.js</code></td><td>イベント詳細＆RSVP、チラシPDF/画像アップロード＆オンデマンドプレビュー、折りたたみ式イベント作成/編集</td></tr>
+                            <tr><td><code>js/admin.js</code></td><td>3タブ日別管理モーダル（枠開放＋タグ付け統合UI・予約・イベント）、一括登録、全予約、オーナー/学生管理、履歴、過去整理</td></tr>
+                            <tr><td><code>js/auth.js</code> / <code>js/help.js</code> / <code>js/summary.js</code> / <code>js/main.js</code></td><td>認証・管理者導線制御、FAQモーダル、利用サマリー統計、アプリ起動＆共通モーダル制御</td></tr>
+                            <tr><td><code>guides/</code></td><td>サイト上から直接閲覧できるHTMLガイド3種（<code>student.html</code> / <code>admin.html</code> / <code>architecture.html</code>）</td></tr>
+                            <tr><td><code>GAS_V3_Firestore_Backend.js</code> / <code>firestore.rules</code></td><td>裏方GASバッチ＆メール＆ドライブ保存、Firestoreセキュリティルール定義</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section id="sec-firestore" class="guide-section">
+                <h3>3. Firebase Firestore（コレクション構造とアクセス権限）</h3>
+                <p>セキュリティルール（<code>firestore.rules</code>）により、Google のサーバー側で権限が強制されます。</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>コレクション名</th><th>ドキュメント単位</th><th>主な中身</th><th>アクセス権限</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td><code>reservations</code></td><td>予約1件 (<code>resId</code>)</td><td>日付・枠配列・氏名・学籍番号・形式・内容・備考・学生メモ・共有議事録（※メール・教員メモは格納しない）</td><td>読取：全員<br>書込：本人／管理者／ゲスト予約のみ未ログイン可</td></tr>
+                            <tr><td><code>facultyNotes</code></td><td>予約1件 (<code>resId</code>)</td><td><strong>教員用非公開メモ（<code>noteFaculty</code>）のみ</strong></td><td><strong>管理者のみ読取・書込可</strong>（学生は物理的に読取不可）</td></tr>
+                            <tr><td><code>openSlots</code></td><td>1日 (<code>YYYY-MM-DD</code>)</td><td>その日に開放している時間枠の配列</td><td>読取：全員 / <strong>書込：管理者のみ</strong></td></tr>
+                            <tr><td><code>slotStatus</code></td><td>1日 (<code>YYYY-MM-DD</code>)</td><td>各時間枠の占有ロック（二重ブッキング防止）</td><td>トランザクション経由で予約と同時に更新</td></tr>
+                            <tr><td><code>dateConfigs</code></td><td>1日 (<code>YYYY-MM-DD</code>)</td><td>当日予約許可フラグ、<code>slotTags</code>（枠タグマップ）</td><td>読取：全員 / <strong>書込：管理者のみ</strong></td></tr>
+                            <tr><td><code>events</code></td><td>イベント1件 (<code>eventId</code>)</td><td>日時・占有枠・タイトル・カテゴリ・詳細・場所・定員・ブロック設定・チラシURL</td><td>読取：全員 / <strong>書込：管理者のみ</strong></td></tr>
+                            <tr><td><code>eventRegistrations</code></td><td>参加希望1件 (<code>regId</code>)</td><td><code>eventId</code>・日付・<code>uid</code>・氏名・学籍番号/所属・コメント</td><td>読取：全員 / 書込：本人・管理者・ゲスト</td></tr>
+                            <tr><td><code>users</code> / <code>fcmTokens</code></td><td>学生1名 (<code>Auth UID</code>)</td><td>プロフィール（氏名・学籍番号・メール・学年・通知設定）／プッシュ通知トークン配列</td><td><strong>本人と管理者のみ</strong></td></tr>
+                            <tr><td><code>studentLookup</code></td><td>学籍番号（小文字）</td><td>ログイン解決用 <code>{ email, uid }</code> のみ</td><td>単体取得のみ可（<strong>一覧抜き出し <code>list</code> は禁止</strong>）</td></tr>
+                            <tr><td><code>admins</code></td><td>管理者1名 (<code>Auth UID</code>)</td><td>氏名・権限・通知用メール（※パスワードなし）</td><td>読取：全員 / <strong>書込：管理者のみ</strong></td></tr>
+                            <tr><td><code>test_env/default/...</code></td><td>テスト環境専用領域</td><td>本番と同一構造のテストデータ</td><td><code>?env=test</code> 接続時のみ使用（本番と完全分離）</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section id="sec-sequence" class="guide-section">
+                <h3>4. 予約確定時の処理フロー（二重ブッキング防止）</h3>
+                <div class="mermaid-box" data-diagram-title="4. 予約確定時の処理フロー" title="クリックで拡大表示">
+                    <span class="mermaid-zoom-hint no-print"><i class="fas fa-search-plus"></i> クリックで拡大</span>
+                    <div class="mermaid">
+sequenceDiagram
+    participant Student as ブラウザ（学生/ゲスト）
+    participant FS as Firebase Firestore
+    participant Other as 他の人のブラウザ
+    participant GAS as 裏方 GAS (V3)
+
+    Student->>FS: runTransaction(openSlots確認 + slotStatus衝突チェック)
+    Note over FS: 同時クリックしても1人だけ成功し<br/>もう1人は自動で衝突エラーになる
+    FS-->>Student: 予約確定＆保存完了 (約0.1〜0.3秒)
+    FS-->>Other: onSnapshot で自動反映 (リロード不要)
+    Student--)GAS: 非同期で send_email 依頼（画面を待たせない）
+    GAS-->>Student: 予約完了メール送信（管理者へCC）
+                    </div>
+                </div>
+            </section>
+
+            <section id="sec-gas" class="guide-section">
+                <h3>5. 裏方専用 GAS（<code>GAS_V3_Firestore_Backend.js</code>）と自動トリガー</h3>
+                <p>スプレッドシートに紐づく Apps Script に配置され、スクリプトプロパティ <code>FIREBASE_SERVICE_ACCOUNT</code>（秘密鍵）を使って安全に Firebase へ接続します。</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>関数名</th><th>実行タイミング</th><th>役割</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td><code>doPost (send_email)</code></td><td>予約・取消時（非同期呼出）</td><td>予約完了・取消メールを本人＋通知ON管理者へ送信（※テスト時はフロントで抑止）</td></tr>
+                            <tr><td><code>doPost (uploadEventFile)</code></td><td>管理者がチラシをアップロード時</td><td>Firebase IDトークン＋<code>admins/{uid}</code> を検証し、PDF/画像を Googleドライブ <code>宮本研予約_イベント資料</code> へ保存して共有URL返却</td></tr>
+                            <tr><td><code>sendReminders</code></td><td><strong>毎日 18〜19時（自動）</strong></td><td><code>:runQuery</code> で翌日予約のみ省エネ取得し、前日リマインドメール送信</td></tr>
+                            <tr><td><code>checkAndSendNotifications</code></td><td><strong>10〜15分おき（自動）</strong></td><td>夜間（21:00〜06:59）は自動スキップ＋<code>:runQuery</code> で当日/翌日分のみ取得し、前日18時＆1時間前に FCM プッシュ通知を送信</td></tr>
+                            <tr><td><code>backupFirestoreToSpreadsheet</code></td><td><strong>毎日 午前3〜4時（自動）</strong></td><td>Firestore全データ（予約・非公開メモ・枠・学生・管理者）をスプレッドシートへ日次バックアップ＋<code>Backup_Log</code> 記録</td></tr>
+                            <tr><td><code>adminForceResetPassword</code></td><td>手動実行（非常用）</td><td>メールが届かない緊急時に、管理者が Apps Script から直接ユーザーのパスワードを強制変更</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </article>
+    </div>
+
+    <div id="diagramLightbox" class="diagram-lightbox no-print" role="dialog" aria-modal="true">
+        <div class="diagram-lightbox-panel">
+            <div class="diagram-lightbox-header">
+                <span id="diagramLightboxTitle" class="diagram-lightbox-title">図の拡大表示</span>
+                <div class="diagram-lightbox-controls">
+                    <button type="button" id="diagramZoomOutBtn" class="diagram-zoom-btn" title="縮小"><i class="fas fa-search-minus"></i></button>
+                    <button type="button" id="diagramZoomResetBtn" class="diagram-zoom-btn" title="100%にリセット">100%</button>
+                    <button type="button" id="diagramZoomInBtn" class="diagram-zoom-btn" title="拡大"><i class="fas fa-search-plus"></i></button>
+                    <button type="button" id="diagramLightboxCloseBtn" class="diagram-zoom-btn close" title="閉じる (Esc)"><i class="fas fa-times"></i></button>
+                </div>
+            </div>
+            <div id="diagramLightboxBody" class="diagram-lightbox-body">
+                <div id="diagramLightboxStage" class="diagram-lightbox-stage"></div>
+            </div>
+        </div>
+    </div>
+
+    <footer class="guide-footer">
+        宮本研面談予約システム — システム仕組み・バックエンド解説書（V4）
+    </footer>
+</body>
+</html>

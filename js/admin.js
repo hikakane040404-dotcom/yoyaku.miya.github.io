@@ -4,15 +4,40 @@
 (function (global) {
     const App = (global.MiyamotoApp = global.MiyamotoApp || {});
 
-    // 日別予約枠ドラフト状態
+    // 日別予約枠＆枠タグ ドラフト状態（枠開放＋タグ付け統合UI）
     let adminDraftState = {
         dateStr: null,
         originalSet: new Set(),
         draftSet: new Set(),
+        originalSlotTags: {},
+        draftSlotTags: {},
+        activeTool: { type: 'normal' }, // { type: 'normal' } | { type: 'tag', label, color } | { type: 'eraser' }
         bookedBySlot: {},
+        eventBySlot: {},
         lastSelectedByPeriod: {},
         canEdit: false
     };
+
+    const getSlotColorOrder = () => {
+        return (App.EVENT_COLOR_ORDER && App.EVENT_COLOR_ORDER.length > 0)
+            ? App.EVENT_COLOR_ORDER
+            : Object.keys(App.TAG_COLORS || {});
+    };
+
+    const saveSlotTagPresets = async (items) => {
+        const nextCfg = { ...App.store.getDateConfig() };
+        nextCfg._slotTagPresets = {
+            items,
+            updatedAt: new Date().toISOString()
+        };
+        App.store.setDateConfig(nextCfg);
+        return await App.api.saveDateConfig(nextCfg, '_slotTagPresets');
+    };
+
+    let slotTagManagerOpen = false;
+    let draftSlotTagPresets = [];
+    let newSlotTagColor = 'indigo';
+    let customQuickStampColor = 'indigo';
 
     let showingPastReservations = false;
     let editingOwnerIndex = -1;
@@ -21,21 +46,91 @@
     let historySortKey = 'studentId';
     let historySortOrder = 'asc';
 
+    const areSlotTagsEqual = (a, b) => {
+        const ka = Object.keys(a || {}).sort();
+        const kb = Object.keys(b || {}).sort();
+        if (ka.length !== kb.length) return false;
+        for (let i = 0; i < ka.length; i++) {
+            const k = ka[i];
+            if (k !== kb[i]) return false;
+            if ((a[k]?.label || '') !== (b[k]?.label || '') || (a[k]?.color || '') !== (b[k]?.color || '')) return false;
+        }
+        return true;
+    };
+
     const isDraftDirty = () => {
         if (adminDraftState.originalSet.size !== adminDraftState.draftSet.size) return true;
         for (const s of adminDraftState.draftSet) {
             if (!adminDraftState.originalSet.has(s)) return true;
         }
+        if (!areSlotTagsEqual(adminDraftState.originalSlotTags, adminDraftState.draftSlotTags)) return true;
         return false;
+    };
+
+    const switchAdminDayTab = (tabName) => {
+        document.querySelectorAll('.admin-day-tab-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.adminTab === tabName);
+        });
+        document.querySelectorAll('.admin-day-panel').forEach(panel => {
+            panel.style.display = panel.dataset.adminPanel === tabName ? 'block' : 'none';
+        });
+    };
+
+    const renderSlotChipContent = (btn, slot) => {
+        const { escapeHtml } = App.utils;
+        const bookers = adminDraftState.bookedBySlot[slot];
+        const slotEvent = adminDraftState.eventBySlot[slot];
+        const tag = adminDraftState.draftSlotTags[slot];
+        const isActive = adminDraftState.draftSet.has(slot);
+
+        let topHtml = `<span class="slot-chip-time">${escapeHtml(slot)}`;
+        if (slotEvent) {
+            topHtml += '<i class="fas fa-star chip-event-icon"></i>';
+        } else if (bookers && bookers.length > 0) {
+            topHtml += '<i class="fas fa-lock chip-lock"></i>';
+        }
+        topHtml += '</span>';
+
+        let tagHtml = '';
+        if (tag && tag.label) {
+            const pal = (App.TAG_COLORS && App.TAG_COLORS[App.store.resolveSlotTagColor(tag)]) || App.TAG_COLORS.indigo;
+            tagHtml = `<span class="slot-chip-tag-mini"><span class="slot-chip-tag-dot" style="background:${pal.solid};"></span>${escapeHtml(tag.label)}</span>`;
+        } else if (isActive && !slotEvent) {
+            tagHtml = '<span class="slot-chip-tag-mini is-plain">開放</span>';
+        }
+
+        btn.innerHTML = `${topHtml}${tagHtml}`;
     };
 
     const syncAdminDraftUI = () => {
         const adminTimeSlots = document.getElementById('adminTimeSlots');
         if (!adminTimeSlots) return;
 
+        const tool = adminDraftState.activeTool || { type: 'normal' };
+        const isEraser = tool.type === 'eraser';
+        const isTagTool = tool.type === 'tag';
+
+        const stampBar = document.getElementById('slotTagStampBar');
+        if (stampBar) stampBar.style.display = adminDraftState.canEdit ? 'block' : 'none';
+
         adminTimeSlots.querySelectorAll('.slot-chip').forEach(btn => {
             const slot = btn.dataset.slot;
-            btn.classList.toggle('active', adminDraftState.draftSet.has(slot));
+            const isOpen = adminDraftState.draftSet.has(slot);
+            btn.classList.toggle('active', isOpen);
+            const tag = adminDraftState.draftSlotTags[slot];
+            const hasTag = !!(isOpen && tag && tag.label && !btn.classList.contains('has-event'));
+            btn.classList.toggle('has-slot-tag', hasTag);
+            if (hasTag) {
+                const pal = (App.TAG_COLORS && App.TAG_COLORS[App.store.resolveSlotTagColor(tag)]) || App.TAG_COLORS.indigo;
+                btn.style.background = '#ffffff';
+                btn.style.borderColor = '#94a3b8';
+                btn.style.borderLeft = `4px solid ${pal.solid}`;
+            } else {
+                btn.style.background = '';
+                btn.style.borderColor = '';
+                btn.style.borderLeft = '';
+            }
+            renderSlotChipContent(btn, slot);
         });
 
         adminTimeSlots.querySelectorAll('.period-slot-card').forEach(card => {
@@ -46,10 +141,45 @@
                 pill.textContent = `${count}/${period.slots.length}`;
                 pill.classList.toggle('has-open', count > 0);
             }
+            const openQuick = card.querySelector('.period-quick-open');
+            const tagQuick = card.querySelector('.period-quick-tag');
+            if (openQuick) {
+                openQuick.style.display = isEraser ? 'none' : 'flex';
+                const allOnBtn = openQuick.querySelector('[data-quick="all-on"]');
+                if (allOnBtn) {
+                    if (isTagTool) {
+                        const pal = (App.TAG_COLORS && App.TAG_COLORS[tool.color]) || App.TAG_COLORS.indigo;
+                        allOnBtn.innerHTML = `<span class="stamp-color-dot" style="background:${pal.solid};"></span>全ON(${App.utils.escapeHtml(tool.label)})`;
+                        allOnBtn.style.background = '#f8fafc';
+                        allOnBtn.style.color = '#1e293b';
+                        allOnBtn.style.borderColor = '#94a3b8';
+                    } else {
+                        allOnBtn.textContent = '全ON';
+                        allOnBtn.style.background = '';
+                        allOnBtn.style.color = '';
+                        allOnBtn.style.borderColor = '';
+                    }
+                }
+            }
+            if (tagQuick) {
+                tagQuick.style.display = isEraser ? 'flex' : 'none';
+                const paintBtn = tagQuick.querySelector('.period-paint-btn');
+                if (paintBtn) {
+                    paintBtn.textContent = 'この時限のタグを全消し';
+                    paintBtn.style.background = '#fff';
+                    paintBtn.style.color = '#991b1b';
+                    paintBtn.style.borderColor = '#e2e8f0';
+                }
+            }
         });
 
+        const tagCount = Object.keys(adminDraftState.draftSlotTags).filter(s => adminDraftState.draftSet.has(s)).length;
         const summaryEl = document.getElementById('adminSelectedSlotsSummary');
-        if (summaryEl) summaryEl.textContent = `選択中: ${adminDraftState.draftSet.size}枠`;
+        if (summaryEl) {
+            summaryEl.textContent = tagCount > 0
+                ? `選択中: ${adminDraftState.draftSet.size}枠 / タグ: ${tagCount}枠`
+                : `選択中: ${adminDraftState.draftSet.size}枠`;
+        }
 
         const saveBar = document.getElementById('adminSlotsSaveBar');
         const dirtyText = document.getElementById('adminSlotsDirtyText');
@@ -57,8 +187,433 @@
             const dirty = adminDraftState.canEdit && isDraftDirty();
             saveBar.style.display = dirty ? 'flex' : 'none';
             if (dirty && dirtyText) {
-                dirtyText.innerHTML = `<i class="fas fa-exclamation-circle"></i> 未保存の変更あり（選択中: ${adminDraftState.draftSet.size}枠）`;
+                dirtyText.innerHTML = `<i class="fas fa-exclamation-circle"></i> 未保存の変更あり（枠:${adminDraftState.draftSet.size} / タグ:${tagCount}）`;
             }
+        }
+    };
+
+    const renderSlotStampBar = () => {
+        const stampBar = document.getElementById('slotTagStampBar');
+        if (!stampBar) return;
+        const { escapeHtml, showToast } = App.utils;
+        const tool = adminDraftState.activeTool || { type: 'normal' };
+
+        let guideText = '「通常枠」選択中：時間枠クリックで ON / OFF（枠を閉じるとタグも解除）';
+        if (tool.type === 'tag') {
+            guideText = `「${escapeHtml(tool.label)}」選択中：枠クリック・時限ボタン・範囲指定で、このタグ付きのまま予約枠を開放！`;
+        } else if (tool.type === 'eraser') {
+            guideText = '「タグのみ消す」選択中：枠の開放状態はそのままに、クリックした枠のタグだけを外します';
+        }
+
+        const applyAllBtnHtml = tool.type === 'tag'
+            ? `<button type="button" id="applyStampToOpenBtn" class="slot-tool-btn accent" style="margin-left:auto;"><i class="fas fa-fill-drip"></i> 開放中の全枠に「${escapeHtml(tool.label)}」</button>`
+            : (tool.type === 'eraser'
+                ? `<button type="button" id="applyStampToOpenBtn" class="slot-tool-btn danger" style="margin-left:auto;"><i class="fas fa-eraser"></i> この日のタグを全消し</button>`
+                : '');
+
+        const presets = App.store.getSlotTagPresets();
+        const colorOrder = getSlotColorOrder();
+        const quickPal = (App.TAG_COLORS && App.TAG_COLORS[customQuickStampColor]) || App.TAG_COLORS.indigo;
+        const prevQuickInput = stampBar.querySelector('#customStampInput')?.value || '';
+
+        stampBar.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+                <div style="font-size:0.78rem; font-weight:700; color:#334155;">
+                    <i class="fas fa-tags" style="color:#64748b; margin-right:3px;"></i>${guideText}
+                </div>
+                <button type="button" id="toggleSlotTagManagerBtn" class="event-preset-manage-btn">
+                    <i class="fas fa-sliders-h"></i> タグを登録・編集
+                </button>
+            </div>
+            <div class="stamp-palette-row" id="stampPaletteRow"></div>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:8px;">
+                <input type="text" id="customStampInput" placeholder="自由タグ (例: 中間発表)" maxlength="10" value="${escapeHtml(prevQuickInput)}" style="width:155px; padding:4px 8px; border:1px solid #cbd5e0; border-radius:6px; font-size:0.78rem; background:#fff;">
+                <button type="button" id="customStampColorBtn" class="color-picker-trigger-btn" title="色を選択">
+                    <span class="color-picker-dot" style="background:${quickPal.solid};"></span>
+                    <i class="fas fa-chevron-down color-picker-caret"></i>
+                </button>
+                <button type="button" id="applyCustomStampBtn" style="background:#334155; color:#fff; border:none; padding:4px 10px; border-radius:6px; font-size:0.76rem; font-weight:700; cursor:pointer;">このタグを選択</button>
+                ${applyAllBtnHtml}
+            </div>
+            <div id="slotTagManagerPanel" class="event-preset-manager" style="display:${slotTagManagerOpen ? 'block' : 'none'};">
+                <div class="event-preset-manager-head">
+                    <span>登録済みのタグ（●▾ で色を変更）</span>
+                    <button type="button" id="resetSlotTagPresetsBtn" class="event-preset-reset-btn">初期値に戻す</button>
+                </div>
+                <div id="slotTagManagerList" class="event-preset-manager-list"></div>
+                <div class="event-preset-add-box">
+                    <div class="event-preset-add-label">新しいタグを登録</div>
+                    <div id="newSlotTagColorPicker" class="event-mini-swatches"></div>
+                    <div class="event-preset-add-row">
+                        <input type="text" id="newSlotTagLabelInput" maxlength="10" placeholder="タグ名（例：中間発表、卒論審査）">
+                        <button type="button" id="addSlotTagPresetBtn" class="event-preset-add-btn">追加</button>
+                    </div>
+                </div>
+                <div class="event-preset-manager-footer">
+                    <button type="button" id="closeSlotTagManagerBtn" class="event-preset-close-btn">閉じる</button>
+                    <button type="button" id="saveSlotTagPresetsBtn" class="event-preset-save-btn">
+                        <i class="fas fa-save"></i> タグ設定を保存
+                    </button>
+                </div>
+            </div>
+        `;
+
+        const row = stampBar.querySelector('#stampPaletteRow');
+
+        // 通常枠（タグなし）ボタン
+        const normalBtn = document.createElement('button');
+        normalBtn.type = 'button';
+        normalBtn.className = 'stamp-pill-btn' + (tool.type === 'normal' ? ' selected' : '');
+        normalBtn.style.background = tool.type === 'normal' ? 'var(--color-primary)' : '#ffffff';
+        normalBtn.style.color = tool.type === 'normal' ? '#ffffff' : '#334155';
+        normalBtn.style.borderColor = tool.type === 'normal' ? 'var(--color-primary)' : '#cbd5e0';
+        normalBtn.innerHTML = '<i class="far fa-check-square"></i> 通常枠（タグなし）';
+        normalBtn.addEventListener('click', () => {
+            adminDraftState.activeTool = { type: 'normal' };
+            renderSlotStampBar();
+            syncAdminDraftUI();
+        });
+        row.appendChild(normalBtn);
+
+        // 登録済みタグボタン（白ベース＋小さな色ドットで落ち着いた視認性）
+        presets.forEach(p => {
+            const pal = App.TAG_COLORS[p.color] || App.TAG_COLORS.indigo;
+            const isSel = tool.type === 'tag' && tool.label === p.label && tool.color === p.color;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'stamp-pill-btn' + (isSel ? ' selected' : '');
+            btn.style.background = isSel ? pal.bg : '#ffffff';
+            btn.style.color = isSel ? '#0f172a' : '#334155';
+            btn.style.borderColor = isSel ? pal.solid : '#cbd5e0';
+            btn.innerHTML = `<span class="stamp-color-dot" style="background:${pal.solid};"></span>${escapeHtml(p.label)}`;
+            btn.addEventListener('click', () => {
+                adminDraftState.activeTool = { type: 'tag', label: p.label, color: p.color };
+                renderSlotStampBar();
+                syncAdminDraftUI();
+            });
+            row.appendChild(btn);
+        });
+
+        // 自由ラベル選択中バッジ
+        if (tool.type === 'tag' && !presets.some(p => p.label === tool.label && p.color === tool.color)) {
+            const pal = App.TAG_COLORS[tool.color] || App.TAG_COLORS.indigo;
+            const customBadge = document.createElement('span');
+            customBadge.className = 'stamp-pill-btn selected';
+            customBadge.style.background = pal.bg;
+            customBadge.style.color = '#0f172a';
+            customBadge.style.borderColor = pal.solid;
+            customBadge.innerHTML = `<span class="stamp-color-dot" style="background:${pal.solid};"></span>自由: ${escapeHtml(tool.label)}`;
+            row.appendChild(customBadge);
+        }
+
+        // タグのみ消す（消しゴム）ボタン
+        const eraserBtn = document.createElement('button');
+        eraserBtn.type = 'button';
+        eraserBtn.className = 'stamp-pill-btn' + (tool.type === 'eraser' ? ' selected' : '');
+        eraserBtn.style.background = tool.type === 'eraser' ? '#fff5f5' : '#ffffff';
+        eraserBtn.style.color = tool.type === 'eraser' ? '#991b1b' : '#64748b';
+        eraserBtn.style.borderColor = tool.type === 'eraser' ? '#dc2626' : '#cbd5e0';
+        eraserBtn.innerHTML = '<i class="fas fa-eraser"></i> タグのみ消す';
+        eraserBtn.addEventListener('click', () => {
+            adminDraftState.activeTool = { type: 'eraser' };
+            renderSlotStampBar();
+            syncAdminDraftUI();
+        });
+        row.appendChild(eraserBtn);
+
+        // 自由タグの色選択ポップアップ
+        const quickColorBtn = stampBar.querySelector('#customStampColorBtn');
+        if (quickColorBtn) {
+            quickColorBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                App.utils.openColorPickerPopover(quickColorBtn, customQuickStampColor, (nextKey) => {
+                    customQuickStampColor = nextKey;
+                    const nextPal = (App.TAG_COLORS && App.TAG_COLORS[nextKey]) || App.TAG_COLORS.indigo;
+                    const dot = quickColorBtn.querySelector('.color-picker-dot');
+                    if (dot) dot.style.background = nextPal.solid;
+                });
+            });
+        }
+
+        stampBar.querySelector('#applyCustomStampBtn').addEventListener('click', () => {
+            const label = stampBar.querySelector('#customStampInput').value.trim();
+            if (!label) { alert('設定したいタグ文字を入力してください。'); return; }
+            adminDraftState.activeTool = { type: 'tag', label, color: customQuickStampColor };
+            renderSlotStampBar();
+            syncAdminDraftUI();
+            showToast(`タグ「${label}」を選択しました（枠をクリックするとタグ付きで開放されます）`);
+        });
+
+        // インライン「タグを登録・編集」パネルの描画・操作
+        const renderSlotTagManagerBody = () => {
+            const listEl = stampBar.querySelector('#slotTagManagerList');
+            const pickerEl = stampBar.querySelector('#newSlotTagColorPicker');
+            if (listEl) {
+                listEl.innerHTML = '';
+                draftSlotTagPresets.forEach((item, idx) => {
+                    const pal = (App.TAG_COLORS && App.TAG_COLORS[item.color]) || App.TAG_COLORS.indigo;
+                    const r = document.createElement('div');
+                    r.className = 'event-preset-row';
+
+                    const dotBtn = document.createElement('button');
+                    dotBtn.type = 'button';
+                    dotBtn.className = 'color-picker-trigger-btn';
+                    dotBtn.title = '色を選択';
+                    dotBtn.innerHTML = `<span class="color-picker-dot" style="background:${pal.solid};"></span><i class="fas fa-chevron-down color-picker-caret"></i>`;
+                    dotBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        App.utils.openColorPickerPopover(dotBtn, item.color, (nextKey) => {
+                            item.color = nextKey;
+                            renderSlotTagManagerBody();
+                        });
+                    });
+
+                    const input = document.createElement('input');
+                    input.type = 'text';
+                    input.className = 'preset-row-label-input';
+                    input.maxLength = 10;
+                    input.value = item.label;
+                    input.placeholder = 'タグ名';
+                    input.addEventListener('input', () => {
+                        item.label = input.value;
+                    });
+
+                    const delBtn = document.createElement('button');
+                    delBtn.type = 'button';
+                    delBtn.className = 'preset-row-del-btn';
+                    delBtn.title = 'このタグを削除';
+                    delBtn.innerHTML = '<i class="fas fa-times"></i>';
+                    delBtn.addEventListener('click', () => {
+                        if (draftSlotTagPresets.length <= 1) {
+                            showToast('タグは1つ以上残してください');
+                            return;
+                        }
+                        draftSlotTagPresets.splice(idx, 1);
+                        renderSlotTagManagerBody();
+                    });
+
+                    r.appendChild(dotBtn);
+                    r.appendChild(input);
+                    r.appendChild(delBtn);
+                    listEl.appendChild(r);
+                });
+            }
+            if (pickerEl) {
+                pickerEl.innerHTML = '';
+                colorOrder.forEach(cKey => {
+                    const pal = (App.TAG_COLORS && App.TAG_COLORS[cKey]) || App.TAG_COLORS.indigo;
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'event-mini-swatch' + (cKey === newSlotTagColor ? ' selected' : '');
+                    b.style.background = pal.solid;
+                    b.style.setProperty('--swatch-ring', pal.border);
+                    b.innerHTML = '<i class="fas fa-check"></i>';
+                    b.addEventListener('click', () => {
+                        newSlotTagColor = cKey;
+                        renderSlotTagManagerBody();
+                    });
+                    pickerEl.appendChild(b);
+                });
+            }
+        };
+
+        if (slotTagManagerOpen) renderSlotTagManagerBody();
+
+        const toggleMgrBtn = stampBar.querySelector('#toggleSlotTagManagerBtn');
+        if (toggleMgrBtn) {
+            toggleMgrBtn.addEventListener('click', () => {
+                slotTagManagerOpen = !slotTagManagerOpen;
+                if (slotTagManagerOpen) {
+                    draftSlotTagPresets = App.store.getSlotTagPresets().map(p => ({ ...p }));
+                    const used = new Set(draftSlotTagPresets.map(p => p.color));
+                    newSlotTagColor = colorOrder.find(c => !used.has(c)) || 'indigo';
+                }
+                renderSlotStampBar();
+            });
+        }
+
+        const closeMgrBtn = stampBar.querySelector('#closeSlotTagManagerBtn');
+        if (closeMgrBtn) {
+            closeMgrBtn.addEventListener('click', () => {
+                slotTagManagerOpen = false;
+                renderSlotStampBar();
+            });
+        }
+
+        const addMgrBtn = stampBar.querySelector('#addSlotTagPresetBtn');
+        const newTagInput = stampBar.querySelector('#newSlotTagLabelInput');
+        if (addMgrBtn && newTagInput) {
+            const doAddTag = () => {
+                const label = newTagInput.value.trim();
+                if (!label) {
+                    showToast('追加するタグ名を入力してください');
+                    newTagInput.focus();
+                    return;
+                }
+                draftSlotTagPresets.push({
+                    id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                    label,
+                    color: newSlotTagColor
+                });
+                newTagInput.value = '';
+                newSlotTagColor = colorOrder[(colorOrder.indexOf(newSlotTagColor) + 1) % colorOrder.length];
+                renderSlotTagManagerBody();
+            };
+            addMgrBtn.addEventListener('click', doAddTag);
+            newTagInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    doAddTag();
+                }
+            });
+        }
+
+        const resetMgrBtn = stampBar.querySelector('#resetSlotTagPresetsBtn');
+        if (resetMgrBtn) {
+            resetMgrBtn.addEventListener('click', () => {
+                if (!confirm('タグ一覧を初期設定に戻しますか？\n（「タグ設定を保存」を押すと確定します）')) return;
+                draftSlotTagPresets = (App.DEFAULT_SLOT_TAG_PRESETS || []).map(p => ({ ...p }));
+                renderSlotTagManagerBody();
+            });
+        }
+
+        const saveMgrBtn = stampBar.querySelector('#saveSlotTagPresetsBtn');
+        if (saveMgrBtn) {
+            saveMgrBtn.addEventListener('click', async () => {
+                const cleaned = draftSlotTagPresets
+                    .map(p => ({
+                        id: p.id || `st_${Math.random().toString(36).slice(2, 7)}`,
+                        label: String(p.label || '').trim(),
+                        color: p.color || 'indigo'
+                    }))
+                    .filter(p => p.label.length > 0);
+                if (cleaned.length === 0) {
+                    alert('タグ名を1つ以上入力してください。');
+                    return;
+                }
+                const origHtml = saveMgrBtn.innerHTML;
+                saveMgrBtn.disabled = true;
+                saveMgrBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 保存中...';
+                try {
+                    const prevPresets = App.store.getSlotTagPresets();
+                    const res = await saveSlotTagPresets(cleaned);
+                    if (res && res.success !== false) {
+                        // 旧タグ名 → 新タグ名・新色の対応表を作成し、すでに設定済みの全日付へ自動反映
+                        const labelTransition = new Map();
+                        prevPresets.forEach(prev => {
+                            const cur = cleaned.find(p => p.id === prev.id);
+                            if (cur) labelTransition.set(prev.label, { label: cur.label, color: cur.color });
+                        });
+                        cleaned.forEach(cur => {
+                            if (!labelTransition.has(cur.label)) {
+                                labelTransition.set(cur.label, { label: cur.label, color: cur.color });
+                            }
+                        });
+
+                        const nextCfg = { ...App.store.getDateConfig() };
+                        const saveJobs = [];
+                        let updatedDatesCount = 0;
+
+                        Object.keys(nextCfg).forEach(key => {
+                            if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
+                            const dayCfg = nextCfg[key];
+                            if (!dayCfg || typeof dayCfg !== 'object') return;
+                            let changed = false;
+
+                            const nextSlotTags = dayCfg.slotTags ? { ...dayCfg.slotTags } : null;
+                            if (nextSlotTags) {
+                                Object.keys(nextSlotTags).forEach(s => {
+                                    const t = nextSlotTags[s];
+                                    if (!t || !t.label) return;
+                                    const mapped = labelTransition.get(t.label);
+                                    if (mapped && (t.label !== mapped.label || t.color !== mapped.color)) {
+                                        nextSlotTags[s] = { ...t, label: mapped.label, color: mapped.color };
+                                        changed = true;
+                                    }
+                                });
+                            }
+
+                            let nextDayTags = dayCfg.dayTags;
+                            if (Array.isArray(dayCfg.dayTags)) {
+                                nextDayTags = dayCfg.dayTags.map(dt => {
+                                    if (!dt || !dt.label) return dt;
+                                    const mapped = labelTransition.get(dt.label);
+                                    if (mapped && (dt.label !== mapped.label || dt.color !== mapped.color)) {
+                                        changed = true;
+                                        return { ...dt, label: mapped.label, color: mapped.color };
+                                    }
+                                    return dt;
+                                });
+                            }
+
+                            if (changed) {
+                                updatedDatesCount++;
+                                nextCfg[key] = {
+                                    ...dayCfg,
+                                    ...(nextSlotTags ? { slotTags: nextSlotTags } : {}),
+                                    ...(Array.isArray(nextDayTags) ? { dayTags: nextDayTags } : {})
+                                };
+                                saveJobs.push(App.api.saveDateConfig(nextCfg, key));
+                            }
+                        });
+
+                        // 現在開いている日別モーダルのドラフト＆選択ツールにも即時反映
+                        [adminDraftState.draftSlotTags, adminDraftState.originalSlotTags].forEach(map => {
+                            if (!map) return;
+                            Object.keys(map).forEach(s => {
+                                const t = map[s];
+                                if (!t || !t.label) return;
+                                const mapped = labelTransition.get(t.label);
+                                if (mapped) map[s] = { ...t, label: mapped.label, color: mapped.color };
+                            });
+                        });
+                        if (adminDraftState.activeTool && adminDraftState.activeTool.type === 'tag') {
+                            const mappedTool = labelTransition.get(adminDraftState.activeTool.label);
+                            if (mappedTool) {
+                                adminDraftState.activeTool = { type: 'tag', label: mappedTool.label, color: mappedTool.color };
+                            }
+                        }
+
+                        if (saveJobs.length > 0) {
+                            await Promise.all(saveJobs);
+                        }
+
+                        slotTagManagerOpen = false;
+                        renderSlotStampBar();
+                        syncAdminDraftUI();
+                        if (App.calendar) App.calendar.renderCalendar(App.state.currentDate);
+                        showToast(updatedDatesCount > 0
+                            ? `タグ設定を保存し、設定済みの ${updatedDatesCount}日分 にも反映しました`
+                            : '時間枠タグのプリセット設定を保存しました');
+                    } else {
+                        alert(res?.error || 'タグ設定の保存に失敗しました。');
+                    }
+                } finally {
+                    saveMgrBtn.disabled = false;
+                    saveMgrBtn.innerHTML = origHtml;
+                }
+            });
+        }
+
+        const applyAllBtn = stampBar.querySelector('#applyStampToOpenBtn');
+        if (applyAllBtn) {
+            applyAllBtn.addEventListener('click', () => {
+                if (tool.type === 'tag') {
+                    if (adminDraftState.draftSet.size === 0) {
+                        showToast('先に開放する枠を選択してください');
+                        return;
+                    }
+                    adminDraftState.draftSet.forEach(s => {
+                        adminDraftState.draftSlotTags[s] = { label: tool.label, color: tool.color };
+                    });
+                    syncAdminDraftUI();
+                    showToast(`開放中の ${adminDraftState.draftSet.size}枠 に「${tool.label}」を設定しました`);
+                } else if (tool.type === 'eraser') {
+                    adminDraftState.draftSlotTags = {};
+                    syncAdminDraftUI();
+                    showToast('この日の枠タグをすべて解除しました（開放枠は維持）');
+                }
+            });
         }
     };
 
@@ -190,15 +745,42 @@
 
         const curAdmin = App.state.currentAdminUser;
         const canEdit = !curAdmin || curAdmin.status === 'faculty' || curAdmin.status === 'admin';
+        const dayEvents = App.store.getEventsForDate(dateStr);
+        const eventBySlot = {};
+        dayEvents.forEach(ev => {
+            if (ev.blockSlots !== false && Array.isArray(ev.slots)) {
+                ev.slots.forEach(s => { eventBySlot[s] = ev; });
+            }
+        });
+        const initialSlotTags = JSON.parse(JSON.stringify(App.store.getSlotTags(dateStr) || {}));
 
         adminDraftState = {
             dateStr,
             originalSet: new Set(initialSet),
             draftSet: new Set(initialSet),
+            originalSlotTags: JSON.parse(JSON.stringify(initialSlotTags)),
+            draftSlotTags: initialSlotTags,
+            activeTool: { type: 'normal' },
             bookedBySlot,
+            eventBySlot,
             lastSelectedByPeriod: {},
             canEdit
         };
+
+        // タブの件数バッジ更新＆初期タブを「予約枠・タグ」へ
+        const resCountBadge = document.getElementById('adminDayResCountBadge');
+        if (resCountBadge) resCountBadge.textContent = String(App.utils.getUniqueBookings(daysReservations).length);
+        const updateEvtBadge = () => {
+            const evtCountBadge = document.getElementById('adminDayEvtCountBadge');
+            if (evtCountBadge) {
+                evtCountBadge.textContent = String(App.store.getEventsForDate(dateStr).length);
+            }
+        };
+        updateEvtBadge();
+        switchAdminDayTab('slots');
+
+        slotTagManagerOpen = false;
+        renderSlotStampBar();
 
         const dailyBatchBox = document.getElementById('dailyBatchControlsBox');
         if (canEdit && dailyBatchStartTime && dailyBatchEndTime) {
@@ -254,12 +836,21 @@
                     return;
                 }
                 const nextSet = new Set();
+                const prevTags = App.store.getSlotTags(prevStr) || {};
+                const nextTags = {};
                 App.TIME_SLOTS.forEach(s => {
-                    if (prevSlots.some(p => p === s || String(p).startsWith(s + ' '))) nextSet.add(s);
+                    if (prevSlots.some(p => p === s || String(p).startsWith(s + ' '))) {
+                        nextSet.add(s);
+                        if (prevTags[s] && prevTags[s].label) {
+                            nextTags[s] = { label: prevTags[s].label, color: prevTags[s].color || 'indigo' };
+                        }
+                    }
                 });
                 adminDraftState.draftSet = nextSet;
+                adminDraftState.draftSlotTags = nextTags;
                 syncAdminDraftUI();
-                showToast(`先週（${prevStr}）の ${nextSet.size}枠 を読み込みました。「この日の枠を保存」で確定してください`);
+                const copiedTagCnt = Object.keys(nextTags).length;
+                showToast(`先週（${prevStr}）の ${nextSet.size}枠${copiedTagCnt > 0 ? `（タグ${copiedTagCnt}枠）` : ''}を読み込みました。保存で確定してください`);
             });
             leftBtns.appendChild(copyLastWeekBtn);
 
@@ -274,6 +865,7 @@
                     : 'この日の選択をすべて解除しますか？';
                 if (!confirm(msg)) return;
                 adminDraftState.draftSet = new Set();
+                adminDraftState.draftSlotTags = {};
                 syncAdminDraftUI();
             });
             leftBtns.appendChild(clearBtn);
@@ -298,6 +890,97 @@
         }
         adminTimeSlots.appendChild(toolsBar);
 
+        // --- Tab 3: この日のイベント・ワークショップ管理エリア ---
+        const eventsContainer = document.getElementById('adminDayEventsContainer');
+        const tagsContainer = document.getElementById('adminDayTagsContainer');
+        if (eventsContainer) {
+            eventsContainer.innerHTML = '';
+            const dayEventsBox = document.createElement('div');
+            dayEventsBox.style.cssText = 'margin:0 0 0.9rem 0; padding:0.85rem; background:#fff7f2; border:1px solid #f4b898; border-radius:10px;';
+            const dayEventsHeader = document.createElement('div');
+            dayEventsHeader.style.cssText = 'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:0.5rem;';
+            dayEventsHeader.innerHTML = `<span style="font-size:0.88rem; font-weight:700; color:#9a3412;"><i class="fas fa-chalkboard-teacher"></i> この日のイベント (${dayEvents.length}件)</span>`;
+            if (canEdit) {
+                const addEvBtn = document.createElement('button');
+                addEvBtn.type = 'button';
+                addEvBtn.style.cssText = 'background:#d45a28; color:#fff; border:none; padding:5px 12px; border-radius:6px; font-size:0.8rem; font-weight:700; cursor:pointer;';
+                addEvBtn.innerHTML = '<i class="fas fa-plus"></i> この日にイベント作成';
+                addEvBtn.addEventListener('click', () => {
+                    adminDayModal.classList.remove('show');
+                    if (App.events) App.events.openEventEditorModal(null, dateStr);
+                });
+                dayEventsHeader.appendChild(addEvBtn);
+            }
+            dayEventsBox.appendChild(dayEventsHeader);
+
+            if (dayEvents.length === 0) {
+                const emptyEv = document.createElement('div');
+                emptyEv.style.cssText = 'font-size:0.82rem; color:#718096;';
+                emptyEv.textContent = 'この日に登録されたイベントはありません';
+                dayEventsBox.appendChild(emptyEv);
+            } else {
+                dayEvents.forEach(ev => {
+                    const pal = (App.TAG_COLORS && App.TAG_COLORS[App.store.resolveEventColor(ev)]) || App.TAG_COLORS.terracotta;
+                    const regs = App.store.getRegistrationsForEvent(ev.eventId);
+                    const row = document.createElement('div');
+                    row.style.cssText = `display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 10px; margin-top:6px; background:#fff; border-left:4px solid ${pal.solid}; border-radius:6px; cursor:pointer; font-size:0.84rem;`;
+                    row.innerHTML = `
+                        <div>
+                            <strong style="color:#2d3748;">${App.utils.escapeHtml(ev.startTime)}〜${App.utils.escapeHtml(ev.endTime)} ${App.utils.escapeHtml(ev.title)}</strong>
+                            <span style="margin-left:6px; font-size:0.74rem; color:${pal.text}; background:${pal.bg}; padding:1px 6px; border-radius:999px;">参加 ${regs.length}名</span>
+                        </div>
+                        <span style="font-size:0.78rem; color:#3182ce; font-weight:600;">詳細・編集 &rsaquo;</span>
+                    `;
+                    row.addEventListener('click', () => {
+                        adminDayModal.classList.remove('show');
+                        if (App.events) App.events.openEventDetailModal(ev.eventId);
+                    });
+                    dayEventsBox.appendChild(row);
+                });
+            }
+            eventsContainer.appendChild(dayEventsBox);
+        }
+
+        // --- Tab 3: 旧・日マークが残っている日付のみ整理用パネルを表示（新規設定は時間枠タグへ一本化） ---
+        if (tagsContainer) {
+            const renderLegacyDayTagsNotice = () => {
+                tagsContainer.innerHTML = '';
+                const legacyTags = App.store.getDayTags(dateStr);
+                if (legacyTags.length === 0) return;
+
+                const card = document.createElement('div');
+                card.style.cssText = 'padding:0.75rem 0.85rem; background:#fffaf0; border:1px solid #fbd38d; border-radius:10px;';
+                const chipsHtml = legacyTags.map(t => {
+                    const pal = App.TAG_COLORS[t.color] || App.TAG_COLORS.indigo;
+                    return `<span style="display:inline-flex; align-items:center; background:${pal.bg}; color:${pal.text}; border:1px solid ${pal.border}; padding:2px 9px; border-radius:999px; font-size:0.76rem; font-weight:700;">${App.utils.escapeHtml(t.label)}</span>`;
+                }).join('');
+                card.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+                        <span style="font-size:0.82rem; font-weight:700; color:#744210;">
+                            <i class="fas fa-info-circle"></i> 旧バージョンで設定された日マークが残っています
+                        </span>
+                        ${canEdit ? '<button type="button" id="clearLegacyDayTagsBtn" style="background:#fff; color:#c53030; border:1px solid #feb2b2; padding:3px 10px; border-radius:6px; font-size:0.76rem; font-weight:700; cursor:pointer;">旧・日マークを削除</button>' : ''}
+                    </div>
+                    <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:4px;">${chipsHtml}</div>
+                    <div style="font-size:0.75rem; color:#744210;">※今後は「予約枠・タグ」タブの時間枠タグで管理されます（ホバーツールチップ・予約画面に表示）。</div>
+                `;
+                const clearLegacyBtn = card.querySelector('#clearLegacyDayTagsBtn');
+                if (clearLegacyBtn) {
+                    clearLegacyBtn.addEventListener('click', () => {
+                        const nextCfg = { ...App.store.getDateConfig() };
+                        const curDay = { ...(nextCfg[dateStr] || {}) };
+                        curDay.dayTags = [];
+                        nextCfg[dateStr] = curDay;
+                        App.api.saveDateConfig(nextCfg, dateStr);
+                        renderLegacyDayTagsNotice();
+                        showToast('旧・日マークを削除しました');
+                    });
+                }
+                tagsContainer.appendChild(card);
+            };
+            renderLegacyDayTagsNotice();
+        }
+
         // 時限ごとのチップカード
         App.CLASS_PERIODS.forEach(period => {
             const card = document.createElement('div');
@@ -318,18 +1001,26 @@
 
             if (canEdit) {
                 const quickWrap = document.createElement('div');
-                quickWrap.className = 'period-quick-actions';
+                quickWrap.className = 'period-quick-actions period-quick-open';
 
                 const allOnBtn = document.createElement('button');
                 allOnBtn.type = 'button';
                 allOnBtn.className = 'period-quick-btn';
+                allOnBtn.dataset.quick = 'all-on';
                 allOnBtn.textContent = '全ON';
                 allOnBtn.addEventListener('click', () => {
-                    period.slots.forEach(s => adminDraftState.draftSet.add(s));
+                    const tool = adminDraftState.activeTool || { type: 'normal' };
+                    period.slots.forEach(s => {
+                        adminDraftState.draftSet.add(s);
+                        if (tool.type === 'tag') {
+                            adminDraftState.draftSlotTags[s] = { label: tool.label, color: tool.color };
+                        }
+                    });
                     syncAdminDraftUI();
                 });
 
                 const applyIntervalFromAnchor = (step, labelText) => {
+                    const tool = adminDraftState.activeTool || { type: 'normal' };
                     let startIdx = 0;
                     const lastSlot = adminDraftState.lastSelectedByPeriod[period.id];
                     if (lastSlot && adminDraftState.draftSet.has(lastSlot)) {
@@ -342,11 +1033,19 @@
 
                     for (let idx = startIdx; idx < period.slots.length; idx++) {
                         const s = period.slots[idx];
-                        if ((idx - startIdx) % step === 0) adminDraftState.draftSet.add(s);
-                        else if (!bookedBySlot[s]) adminDraftState.draftSet.delete(s);
+                        if ((idx - startIdx) % step === 0) {
+                            adminDraftState.draftSet.add(s);
+                            if (tool.type === 'tag') {
+                                adminDraftState.draftSlotTags[s] = { label: tool.label, color: tool.color };
+                            }
+                        } else if (!bookedBySlot[s]) {
+                            adminDraftState.draftSet.delete(s);
+                            delete adminDraftState.draftSlotTags[s];
+                        }
                     }
                     syncAdminDraftUI();
-                    showToast(`${period.slots[startIdx]} を起点に「${labelText}」で選択しました`);
+                    const tagSuffix = tool.type === 'tag' ? `（タグ: ${tool.label}）` : '';
+                    showToast(`${period.slots[startIdx]} を起点に「${labelText}」${tagSuffix}で選択しました`);
                 };
 
                 const gap10Btn = document.createElement('button');
@@ -372,7 +1071,10 @@
                     if (bookedInPeriod.length > 0) {
                         if (!confirm(`${period.name}には既に予約済みの枠（${bookedInPeriod.join(', ')}）があります。\n本当にすべて解除しますか？`)) return;
                     }
-                    period.slots.forEach(s => adminDraftState.draftSet.delete(s));
+                    period.slots.forEach(s => {
+                        adminDraftState.draftSet.delete(s);
+                        delete adminDraftState.draftSlotTags[s];
+                    });
                     delete adminDraftState.lastSelectedByPeriod[period.id];
                     syncAdminDraftUI();
                 });
@@ -382,6 +1084,22 @@
                 quickWrap.appendChild(gap20Btn);
                 quickWrap.appendChild(allOffBtn);
                 header.appendChild(quickWrap);
+
+                // タグ消しゴム選択時：1クリックで時限丸ごとタグのみ消すボタン
+                const tagQuickWrap = document.createElement('div');
+                tagQuickWrap.className = 'period-quick-actions period-quick-tag';
+                tagQuickWrap.style.display = 'none';
+                const paintPeriodBtn = document.createElement('button');
+                paintPeriodBtn.type = 'button';
+                paintPeriodBtn.className = 'period-quick-btn period-paint-btn';
+                paintPeriodBtn.addEventListener('click', () => {
+                    period.slots.forEach(s => {
+                        delete adminDraftState.draftSlotTags[s];
+                    });
+                    syncAdminDraftUI();
+                });
+                tagQuickWrap.appendChild(paintPeriodBtn);
+                header.appendChild(tagQuickWrap);
             }
 
             card.appendChild(header);
@@ -397,26 +1115,61 @@
                 chip.disabled = !canEdit;
 
                 const bookers = bookedBySlot[slot];
-                if (bookers && bookers.length > 0) {
+                const slotEvent = eventBySlot[slot];
+                if (slotEvent) {
+                    chip.classList.add('has-event');
+                    chip.title = `イベント開催中: ${slotEvent.title}`;
+                } else if (bookers && bookers.length > 0) {
                     chip.classList.add('has-booking');
                     chip.title = `予約あり: ${bookers.join(', ')}`;
-                    chip.innerHTML = `${slot}<i class="fas fa-lock chip-lock"></i>`;
-                } else {
-                    chip.textContent = slot;
                 }
 
                 chip.addEventListener('click', () => {
                     if (!canEdit) return;
+                    const tool = adminDraftState.activeTool || { type: 'normal' };
+
+                    if (tool.type === 'eraser') {
+                        // タグのみ消去（枠の開放状態はそのまま）
+                        delete adminDraftState.draftSlotTags[slot];
+                        syncAdminDraftUI();
+                        return;
+                    }
+
+                    if (tool.type === 'tag') {
+                        // タグ選択時：同じタグが付いた開放枠を再クリックでOFF、それ以外は開放＋タグ付与を同時に実行
+                        const cur = adminDraftState.draftSlotTags[slot];
+                        const isSameTag = cur && cur.label === tool.label && cur.color === tool.color;
+                        if (adminDraftState.draftSet.has(slot) && isSameTag) {
+                            if (bookers && bookers.length > 0) {
+                                if (!confirm(`${slot} には ${bookers.join(', ')} さんの予約が入っています。\n本当にこの枠を閉じますか？`)) return;
+                            }
+                            adminDraftState.draftSet.delete(slot);
+                            delete adminDraftState.draftSlotTags[slot];
+                            if (adminDraftState.lastSelectedByPeriod[period.id] === slot) {
+                                delete adminDraftState.lastSelectedByPeriod[period.id];
+                            }
+                        } else {
+                            adminDraftState.draftSet.add(slot);
+                            adminDraftState.draftSlotTags[slot] = { label: tool.label, color: tool.color };
+                            adminDraftState.lastSelectedByPeriod[period.id] = slot;
+                        }
+                        syncAdminDraftUI();
+                        return;
+                    }
+
+                    // 通常枠（タグなし）モード：枠のON/OFF（OFF時はタグも解除）
                     if (adminDraftState.draftSet.has(slot)) {
                         if (bookers && bookers.length > 0) {
                             if (!confirm(`${slot} には ${bookers.join(', ')} さんの予約が入っています。\n本当にこの枠を閉じますか？`)) return;
                         }
                         adminDraftState.draftSet.delete(slot);
+                        delete adminDraftState.draftSlotTags[slot];
                         if (adminDraftState.lastSelectedByPeriod[period.id] === slot) {
                             delete adminDraftState.lastSelectedByPeriod[period.id];
                         }
                     } else {
                         adminDraftState.draftSet.add(slot);
+                        delete adminDraftState.draftSlotTags[slot];
                         adminDraftState.lastSelectedByPeriod[period.id] = slot;
                     }
                     syncAdminDraftUI();
@@ -996,24 +1749,47 @@
     const init = () => {
         const { toLocalYMD, getSlotEndTime, showToast, showSyncing, hideSyncing } = App.utils;
 
-        // 日別予約枠 保存・戻すボタン
+        // 管理者日別モーダル 3タブ切替
+        document.querySelectorAll('.admin-day-tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => switchAdminDayTab(btn.dataset.adminTab));
+        });
+
+        // 日別予約枠＆枠タグ 保存・戻すボタン
         const adminSlotsSaveBtn = document.getElementById('adminSlotsSaveBtn');
         const adminSlotsDiscardBtn = document.getElementById('adminSlotsDiscardBtn');
         if (adminSlotsSaveBtn) {
             adminSlotsSaveBtn.addEventListener('click', async () => {
                 if (!adminDraftState.dateStr || !adminDraftState.canEdit) return;
+                const dateStr = adminDraftState.dateStr;
                 const sortedSlots = Array.from(adminDraftState.draftSet).sort();
+                // 閉じた枠に紐づく不要な枠タグをクリーンアップしてから比較・保存
+                const cleanedSlotTags = {};
+                sortedSlots.forEach(s => {
+                    const t = adminDraftState.draftSlotTags[s];
+                    if (t && t.label) cleanedSlotTags[s] = { label: t.label, color: t.color || 'indigo' };
+                });
+                const tagsChanged = !areSlotTagsEqual(adminDraftState.originalSlotTags, cleanedSlotTags);
                 const origHtml = adminSlotsSaveBtn.innerHTML;
                 adminSlotsSaveBtn.disabled = true;
                 adminSlotsSaveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 保存中...';
                 try {
-                    const res = await App.api.saveOpenSlotsForDates({ [adminDraftState.dateStr]: sortedSlots });
+                    const res = await App.api.saveOpenSlotsForDates({ [dateStr]: sortedSlots });
                     if (res && res.success !== false) {
                         adminDraftState.originalSet = new Set(sortedSlots);
+                        adminDraftState.draftSlotTags = JSON.parse(JSON.stringify(cleanedSlotTags));
+                        if (tagsChanged) {
+                            const nextCfg = { ...App.store.getDateConfig() };
+                            const curDay = { ...(nextCfg[dateStr] || {}) };
+                            curDay.slotTags = cleanedSlotTags;
+                            nextCfg[dateStr] = curDay;
+                            App.api.saveDateConfig(nextCfg, dateStr);
+                            adminDraftState.originalSlotTags = JSON.parse(JSON.stringify(cleanedSlotTags));
+                        }
                         syncAdminDraftUI();
                         App.calendar.renderCalendar(App.state.currentDate);
                         App.calendar.renderDashboard();
-                        showToast(`${adminDraftState.dateStr} の予約枠（${sortedSlots.length}枠）を保存しました`);
+                        const savedTagCnt = Object.keys(cleanedSlotTags).length;
+                        showToast(`${dateStr} の予約枠（${sortedSlots.length}枠${savedTagCnt > 0 ? `・タグ${savedTagCnt}枠` : ''}）を保存しました`);
                     }
                 } finally {
                     adminSlotsSaveBtn.disabled = false;
@@ -1024,12 +1800,13 @@
         if (adminSlotsDiscardBtn) {
             adminSlotsDiscardBtn.addEventListener('click', () => {
                 adminDraftState.draftSet = new Set(adminDraftState.originalSet);
+                adminDraftState.draftSlotTags = JSON.parse(JSON.stringify(adminDraftState.originalSlotTags));
                 syncAdminDraftUI();
                 showToast('変更を元に戻しました');
             });
         }
 
-        // 日別範囲選択の適用
+        // 日別範囲選択の適用（選択中のタグがあれば同時に付与）
         const dailyBatchApplyBtn = document.getElementById('dailyBatchApplyBtn');
         const dailyBatchStartTime = document.getElementById('dailyBatchStartTime');
         const dailyBatchEndTime = document.getElementById('dailyBatchEndTime');
@@ -1043,17 +1820,26 @@
                 const endIndex = parseInt(dailyBatchEndTime.value, 10);
                 const intervalStep = Math.max(1, parseInt(document.getElementById('dailyBatchInterval')?.value || '1', 10));
                 const mode = document.getElementById('dailyBatchMode')?.value || 'add';
+                const tool = adminDraftState.activeTool || { type: 'normal' };
 
                 if (startIndex > endIndex) {
                     alert('終了時間は開始時間より後に設定してください。');
                     return;
                 }
-                if (mode === 'overwrite') adminDraftState.draftSet = new Set();
+                if (mode === 'overwrite') {
+                    adminDraftState.draftSet = new Set();
+                    adminDraftState.draftSlotTags = {};
+                }
                 for (let i = startIndex; i <= endIndex; i += intervalStep) {
-                    adminDraftState.draftSet.add(App.TIME_SLOTS[i]);
+                    const slot = App.TIME_SLOTS[i];
+                    adminDraftState.draftSet.add(slot);
+                    if (tool.type === 'tag') {
+                        adminDraftState.draftSlotTags[slot] = { label: tool.label, color: tool.color };
+                    }
                 }
                 syncAdminDraftUI();
-                showToast('範囲を選択しました。「この日の枠を保存」で確定してください');
+                const tagSuffix = tool.type === 'tag' ? `（タグ: ${tool.label}）` : '';
+                showToast(`範囲を選択しました${tagSuffix}。「この日の枠・タグを保存」で確定してください`);
             });
         }
 

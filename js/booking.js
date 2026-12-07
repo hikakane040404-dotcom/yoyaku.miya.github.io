@@ -22,6 +22,11 @@
         }
         const hintEl = document.getElementById('durationHint');
         if (hintEl) hintEl.style.display = 'none';
+        const tagWarnEl = document.getElementById('bookingTagWarningBanner');
+        if (tagWarnEl) {
+            tagWarnEl.style.display = 'none';
+            tagWarnEl.innerHTML = '';
+        }
 
         const reservationForm = document.getElementById('reservationForm');
         if (reservationForm) {
@@ -50,12 +55,18 @@
         const reservations = App.store.getReservations();
         const dayOpen = openSlotsMap[dateStr] || [];
         const dayRes = reservations[dateStr] || [];
+        const blockingEvents = App.store.getBlockingEventsForDate(dateStr);
+        const eventSlotSet = new Set();
+        blockingEvents.forEach(ev => {
+            if (Array.isArray(ev.slots)) ev.slots.forEach(s => eventSlotSet.add(s));
+        });
         const checkedPrivacy = document.querySelector('input[name="privacyType"]:checked');
         const myPrivacy = checkedPrivacy ? checkedPrivacy.value : 'private';
 
         let maxConsecutive = 0;
         for (let i = startIdx; i < App.TIME_SLOTS.length; i++) {
             const slot = App.TIME_SLOTS[i];
+            if (eventSlotSet.has(slot)) break;
             const isOpen = dayOpen.some(s => s === slot || String(s).startsWith(slot + ' '));
             if (!isOpen) break;
 
@@ -96,6 +107,105 @@
         }
     };
 
+    // 選択中のスロット群とタグ条件の不一致をまとめてチェック（予約自体はブロックせず警告のみ）
+    const collectTagWarningsForSlots = (dateStr, neededSlots, selectedFormat) => {
+        const { getSlotEndTime, checkSlotTagMismatch } = App.utils;
+        const slotTags = App.store.getSlotTags(dateStr) || {};
+        const studentGrade = (!App.state.isAdminMode && App.state.currentUserAccount && App.state.currentUserAccount.grade)
+            ? App.state.currentUserAccount.grade
+            : null;
+
+        // 同じタグの連続スロットをまとめて見やすい警告文を生成
+        const tagRanges = [];
+        let cur = null;
+        (neededSlots || []).forEach(slot => {
+            const tag = slotTags[slot];
+            const key = tag && tag.label ? `${tag.label}|${tag.color || 'indigo'}` : '';
+            if (!key) {
+                if (cur) { tagRanges.push(cur); cur = null; }
+                return;
+            }
+            if (cur && cur.key === key && getSlotEndTime(cur.endSlot) === slot) {
+                cur.endSlot = slot;
+            } else {
+                if (cur) tagRanges.push(cur);
+                cur = { key, tag, startSlot: slot, endSlot: slot };
+            }
+        });
+        if (cur) tagRanges.push(cur);
+
+        const warnings = [];
+        const guestInfos = [];
+
+        tagRanges.forEach(tr => {
+            const rangeStr = `${tr.startSlot}〜${getSlotEndTime(tr.endSlot)}`;
+            const res = checkSlotTagMismatch(tr.tag, studentGrade, selectedFormat);
+            if (res.hasMismatch) {
+                res.messages.forEach(msg => warnings.push(`${rangeStr} は${msg}`));
+            } else if (!studentGrade && res.allowedGrades) {
+                guestInfos.push(`${rangeStr} には「${tr.tag.label}」タグが設定されています`);
+            }
+        });
+
+        return { warnings, guestInfos };
+    };
+
+    const updateBookingTagWarning = () => {
+        const banner = document.getElementById('bookingTagWarningBanner');
+        const modalDateTitle = document.getElementById('modalDateTitle');
+        const startSlot = document.getElementById('timeSlot')?.value;
+        const durEl = document.getElementById('duration');
+        const formatEl = document.getElementById('format');
+        if (!banner || !modalDateTitle || !startSlot || !durEl) return;
+
+        const dateStr = modalDateTitle.dataset.date;
+        const startIdx = App.TIME_SLOTS.indexOf(startSlot);
+        const durSlots = parseInt(durEl.value, 10) || 1;
+        if (!dateStr || startIdx === -1) {
+            banner.style.display = 'none';
+            banner.innerHTML = '';
+            return;
+        }
+
+        const neededSlots = [];
+        for (let i = 0; i < durSlots; i++) {
+            if (startIdx + i < App.TIME_SLOTS.length) neededSlots.push(App.TIME_SLOTS[startIdx + i]);
+        }
+
+        const { escapeHtml } = App.utils;
+        const { warnings, guestInfos } = collectTagWarningsForSlots(dateStr, neededSlots, formatEl ? formatEl.value : null);
+
+        if (warnings.length > 0) {
+            banner.style.display = 'block';
+            banner.style.background = '#fffaf0';
+            banner.style.border = '1px solid #ed8936';
+            banner.style.color = '#744210';
+            banner.innerHTML = `
+                <div style="font-weight:700; margin-bottom:4px;">
+                    <i class="fas fa-exclamation-triangle" style="color:#dd6b20;"></i> タグの設定と異なる条件が含まれています
+                </div>
+                <ul style="margin:0 0 4px 1.2rem; padding:0;">
+                    ${warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}
+                </ul>
+                <div style="font-size:0.78rem; color:#9c4221;">※対象外でも予約は可能ですが、内容をご確認のうえ予約してください。</div>
+            `;
+        } else if (guestInfos.length > 0) {
+            banner.style.display = 'block';
+            banner.style.background = '#ebf8ff';
+            banner.style.border = '1px solid #90cdf4';
+            banner.style.color = '#2c5282';
+            banner.innerHTML = `
+                <div style="font-weight:700; margin-bottom:2px;">
+                    <i class="fas fa-info-circle"></i> この時間帯のタグ設定
+                </div>
+                <div>${guestInfos.map(g => `・${escapeHtml(g)}`).join('<br>')}</div>
+            `;
+        } else {
+            banner.style.display = 'none';
+            banner.innerHTML = '';
+        }
+    };
+
     const moveToBookingForm = (slots) => {
         if (!Array.isArray(slots)) slots = [slots];
         const modalDateTitle = document.getElementById('modalDateTitle');
@@ -115,6 +225,7 @@
                 document.getElementById('timeSlot').value = e.target.value;
                 const currentDateStr = modalDateTitle ? modalDateTitle.dataset.date : '';
                 updateDurationOptions(currentDateStr, e.target.value);
+                updateBookingTagWarning();
             });
             timeInput.style.display = 'none';
             displayContainer.insertBefore(timeSelect, timeInput);
@@ -134,10 +245,22 @@
         timeSelect.value = slots[0];
         document.getElementById('timeSlot').value = slots[0];
 
+        // 対面のみ／リモート枠の場合は初期形式を自動セット
+        const slotTags = App.store.getSlotTags(dateStr) || {};
+        const firstTag = slotTags[slots[0]];
+        const formatSelect = document.getElementById('format');
+        if (firstTag && formatSelect && App.utils.parseTagConstraint) {
+            const parsed = App.utils.parseTagConstraint(firstTag);
+            if (parsed.requiredFormat) formatSelect.value = parsed.requiredFormat;
+        }
+
         bookingScheduleView.style.display = 'none';
         bookingFormContainer.style.display = 'block';
         if (App.auth) App.auth.autoFillPersonalInfo();
-        setTimeout(() => updateDurationOptions(dateStr, slots[0]), 0);
+        setTimeout(() => {
+            updateDurationOptions(dateStr, slots[0]);
+            updateBookingTagWarning();
+        }, 0);
     };
 
     const renderScheduleList = (dateStr) => {
@@ -152,19 +275,84 @@
 
         const daysReservations = reservations[dateStr] || [];
         const daysOpen = openSlotsMap[dateStr] || [];
+        const dayEvents = App.store.getEventsForDate(dateStr);
+        const blockingEvents = dayEvents.filter(ev => ev.blockSlots !== false);
+        const effectiveTags = App.store.getEffectiveTagsForDate(dateStr);
+        const slotTags = App.store.getSlotTags(dateStr);
         let hasAnySlots = false;
+
+        // 1. この日の時間枠タグ・案内バナー
+        if (effectiveTags.length > 0) {
+            const tagBanner = document.createElement('div');
+            tagBanner.style.cssText = 'margin-bottom:12px; padding:10px 12px; background:#f8fafc; border:1px solid #cbd5e0; border-radius:10px;';
+            let inner = '<div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">';
+            effectiveTags.forEach(tag => {
+                const pal = (App.TAG_COLORS && App.TAG_COLORS[tag.color]) || App.TAG_COLORS.indigo;
+                const timeHint = (tag.slots && tag.slots.length > 0)
+                    ? ` (${tag.slots[0]}〜 ${tag.slots.length}枠)`
+                    : '';
+                inner += `<span style="background:${pal.bg}; color:${pal.text}; border:1px solid ${pal.border}; padding:2px 10px; border-radius:999px; font-size:0.78rem; font-weight:700;"><i class="fas fa-tag"></i> ${escapeHtml(tag.label)}${escapeHtml(timeHint)}</span>`;
+            });
+            inner += '</div>';
+            const notes = effectiveTags.filter(t => t.note).map(t => `<div style="font-size:0.82rem; color:#4a5568; margin-top:4px;">・${escapeHtml(t.label)}：${escapeHtml(t.note)}</div>`).join('');
+            tagBanner.innerHTML = inner + notes;
+            dailyScheduleList.appendChild(tagBanner);
+        }
+
+        // 2. この日の開催イベント・ワークショップカード
+        if (dayEvents.length > 0) {
+            const evtWrap = document.createElement('div');
+            evtWrap.style.cssText = 'margin-bottom:14px; display:grid; gap:8px;';
+            dayEvents.forEach(ev => {
+                const pal = (App.TAG_COLORS && App.TAG_COLORS[App.store.resolveEventColor(ev)]) || App.TAG_COLORS.terracotta;
+                const cat = (App.EVENT_CATEGORIES && App.EVENT_CATEGORIES[ev.category]) || App.EVENT_CATEGORIES.workshop;
+                const regs = App.store.getRegistrationsForEvent(ev.eventId);
+                const capText = ev.allowRegistration !== false
+                    ? (ev.capacity > 0 ? `参加 ${regs.length}/${ev.capacity}名` : `参加 ${regs.length}名`)
+                    : '案内のみ';
+
+                const card = document.createElement('div');
+                card.style.cssText = `padding:10px 14px; background:${pal.bg}; border:1px solid ${pal.border}; border-left:5px solid ${pal.solid}; border-radius:10px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;`;
+                card.innerHTML = `
+                    <div style="flex:1; min-width:180px;">
+                        <div style="font-size:0.75rem; font-weight:700; color:${pal.text}; margin-bottom:2px;">
+                            <i class="fas ${cat.icon}"></i> ${escapeHtml(ev.badgeText || cat.name)}（${escapeHtml(ev.startTime)}〜${escapeHtml(ev.endTime)}）
+                        </div>
+                        <div style="font-weight:700; color:#1a202c; font-size:0.95rem;">${escapeHtml(ev.title)}</div>
+                        ${ev.targetAudience ? `<div style="font-size:0.78rem; color:#4a5568; margin-top:2px;">対象: ${escapeHtml(ev.targetAudience)}</div>` : ''}
+                    </div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <span style="font-size:0.75rem; background:#fff; color:${pal.text}; padding:2px 8px; border-radius:999px; font-weight:700;">${escapeHtml(capText)}</span>
+                        <button type="button" style="background:${pal.solid}; color:#fff; border:none; padding:6px 12px; border-radius:6px; font-size:0.8rem; font-weight:700; cursor:pointer;">詳細・参加希望</button>
+                    </div>
+                `;
+                card.addEventListener('click', () => {
+                    if (App.events) App.events.openEventDetailModal(ev.eventId);
+                });
+                evtWrap.appendChild(card);
+            });
+            dailyScheduleList.appendChild(evtWrap);
+        }
 
         App.CLASS_PERIODS.forEach(period => {
             const slotStatuses = period.slots.map(slot => {
+                const hitEvent = blockingEvents.find(ev => Array.isArray(ev.slots) && ev.slots.includes(slot));
                 const isOpen = daysOpen.some(s => s === slot || String(s).startsWith(slot + ' '));
                 const resInSlot = daysReservations.filter(r => r.timeSlot === slot || String(r.timeSlot).startsWith(slot + ' '));
                 const isBooked = resInSlot.length > 0;
+                const slotTag = slotTags[slot] || null;
+                const slotTagKey = slotTag ? `${slotTag.label}|${slotTag.color}` : '';
 
                 let type = 'blocked';
                 let label = '予約受付停止中';
                 let resData = null;
+                let eventData = null;
 
-                if (!isOpen) {
+                if (hitEvent) {
+                    type = 'event';
+                    label = hitEvent.title;
+                    eventData = hitEvent;
+                } else if (!isOpen) {
                     type = 'blocked';
                 } else if (isBooked) {
                     const hasPrivate = resInSlot.some(r => r.privacyType !== 'open');
@@ -181,13 +369,14 @@
                     type = 'available';
                     label = '予約可能';
                 }
-                return { slot, type, label, resData, rawRes: resInSlot };
+                return { slot, type, label, resData, eventData, slotTag, slotTagKey, rawRes: resInSlot };
             });
 
             const groups = [];
             let currentGroup = null;
             slotStatuses.forEach(s => {
-                if (currentGroup && s.type === currentGroup.type && s.label === currentGroup.label) {
+                const sameEvent = (!currentGroup?.eventData && !s.eventData) || (currentGroup?.eventData?.eventId === s.eventData?.eventId);
+                if (currentGroup && s.type === currentGroup.type && s.label === currentGroup.label && s.slotTagKey === currentGroup.slotTagKey && sameEvent) {
                     currentGroup.slots.push(s.slot);
                     currentGroup.endSlot = s.slot;
                 } else {
@@ -199,6 +388,9 @@
                         startSlot: s.slot,
                         endSlot: s.slot,
                         resData: s.resData,
+                        eventData: s.eventData,
+                        slotTag: s.slotTag,
+                        slotTagKey: s.slotTagKey,
                         rawRes: s.rawRes
                     };
                 }
@@ -225,21 +417,63 @@
 
                 const endTimeStr = getSlotEndTime(g.endSlot);
                 const timeRangeStr = `${g.startSlot} - ${endTimeStr}`;
+                const studentGrade = (!App.state.isAdminMode && currentUserAccount && currentUserAccount.grade)
+                    ? currentUserAccount.grade
+                    : null;
+                const isOtherGradeSlot = !!(studentGrade && g.slotTag && App.utils.checkSlotTagMismatch(g.slotTag, studentGrade).gradeMismatch);
+                const otherGradeSubLineHtml = isOtherGradeSlot
+                    ? '<div style="font-size:0.72rem; color:#b7791f; font-weight:700; margin-top:2px; white-space:nowrap;"><i class="fas fa-exclamation-triangle" style="font-size:0.68rem;"></i> 対象学年外</div>'
+                    : '';
+                const slotTagBadgeHtml = g.slotTag ? (() => {
+                    const p = (App.TAG_COLORS && App.TAG_COLORS[App.store.resolveSlotTagColor(g.slotTag)]) || App.TAG_COLORS.indigo;
+                    return `<span style="background:${p.bg}; color:${p.text}; border:1px solid ${p.border}; padding:1px 7px; border-radius:999px; font-size:0.72rem; font-weight:700; white-space:nowrap;">${escapeHtml(g.slotTag.label)}</span>`;
+                })() : '';
 
-                if (g.type === 'blocked') {
+                if (g.type === 'event' && g.eventData) {
+                    const ev = g.eventData;
+                    const pal = (App.TAG_COLORS && App.TAG_COLORS[App.store.resolveEventColor(ev)]) || App.TAG_COLORS.terracotta;
+                    const cat = (App.EVENT_CATEGORIES && App.EVENT_CATEGORIES[ev.category]) || App.EVENT_CATEGORIES.workshop;
+                    groupDiv.style.background = pal.bg;
+                    groupDiv.style.borderLeft = `4px solid ${pal.solid}`;
+                    groupDiv.style.cursor = 'pointer';
                     groupDiv.innerHTML = `
-                        <div style="font-weight:600; color:#a0aec0; width:120px;">${timeRangeStr}</div>
+                        <div class="time" style="width:105px; flex-shrink:0; white-space:nowrap; color:${pal.text}; font-weight:700;">${timeRangeStr}</div>
+                        <div style="flex:1; min-width:0; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                            <div style="min-width:0; display:flex; align-items:center; flex-wrap:wrap; gap:5px;">
+                                <span style="display:inline-block; background:${pal.solid}; color:#fff; font-size:0.7rem; padding:1px 6px; border-radius:4px; font-weight:700; white-space:nowrap;">
+                                    <i class="fas ${cat.icon}"></i> ${escapeHtml(ev.badgeText || cat.shortLabel)}
+                                </span>
+                                <span style="font-size:0.88rem; font-weight:700; color:#1a202c; word-break:break-word;">${escapeHtml(ev.title)}</span>
+                            </div>
+                            <button type="button" class="select-slot-btn" style="background:${pal.solid};">詳細・参加</button>
+                        </div>
+                    `;
+                    groupDiv.addEventListener('click', () => {
+                        if (App.events) App.events.openEventDetailModal(ev.eventId);
+                    });
+                } else if (g.type === 'blocked') {
+                    groupDiv.innerHTML = `
+                        <div style="font-weight:600; color:#a0aec0; width:105px; flex-shrink:0; white-space:nowrap;">${timeRangeStr}</div>
                         <div class="status" style="display:flex; align-items:center; gap:8px;">
                             <span class="badge" style="background:#edf2f7; color:#a0aec0; border:1px solid #cbd5e0;">✕</span>
                             <span style="font-size:0.9rem; color:#a0aec0;">受付停止</span>
                         </div>
                     `;
                 } else if (g.type === 'available') {
+                    if (isOtherGradeSlot) groupDiv.classList.add('other-grade-slot');
+                    const btnBg = isOtherGradeSlot ? '#d69e2e' : 'var(--color-primary)';
+                    const statusColor = isOtherGradeSlot ? '#b7791f' : '#2f855a';
                     groupDiv.innerHTML = `
-                        <div class="time" style="width:120px;">${timeRangeStr}</div>
-                        <div style="flex:1; display:flex; justify-content:space-between; align-items:center;">
-                            <span style="font-size:0.9rem; color:#2f855a; font-weight:600;"><i class="far fa-circle"></i> 空きあり</span>
-                            <button class="select-slot-btn" style="background:var(--color-primary);">予約する</button>
+                        <div class="time" style="width:105px; flex-shrink:0; white-space:nowrap; font-weight:600;">${timeRangeStr}</div>
+                        <div style="flex:1; min-width:0; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                            <div style="min-width:0;">
+                                <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+                                    <span style="font-size:0.88rem; color:${statusColor}; font-weight:600; white-space:nowrap;"><i class="far fa-circle"></i> 空きあり</span>
+                                    ${slotTagBadgeHtml}
+                                </div>
+                                ${otherGradeSubLineHtml}
+                            </div>
+                            <button class="select-slot-btn" style="background:${btnBg};">予約する</button>
                         </div>
                     `;
                     groupDiv.addEventListener('click', () => {
@@ -263,8 +497,8 @@
                     }
 
                     groupDiv.innerHTML = `
-                        <div class="time" style="width:120px;">${timeRangeStr}</div>
-                        <div class="status" style="flex:1; display:flex; justify-content:space-between; align-items:center;">
+                        <div class="time" style="width:105px; flex-shrink:0; white-space:nowrap;">${timeRangeStr}</div>
+                        <div class="status" style="flex:1; min-width:0; display:flex; justify-content:space-between; align-items:center; gap:8px;">
                             <div style="display:flex; align-items:center; gap:8px;">
                                 <span class="badge booked">予約済</span>
                                 <span class="booker-name">${escapeHtml(g.label)} 様</span>
@@ -281,13 +515,17 @@
                     const names = g.resData ? g.label : '';
 
                     groupDiv.innerHTML = `
-                        <div class="time" style="width:120px;">${timeRangeStr}</div>
-                        <div style="flex:1; display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
-                            <div style="width:100%; display:flex; justify-content:space-between; align-items:center;">
-                                <span style="font-size:0.9rem; color:#d97706; font-weight:600;"><i class="fas fa-users"></i> 同席可</span>
-                                <button class="select-slot-btn" style="background:#d97706; font-size:0.8rem;">予約(同席)</button>
+                        <div class="time" style="width:105px; flex-shrink:0; white-space:nowrap; font-weight:600;">${timeRangeStr}</div>
+                        <div style="flex:1; min-width:0; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                            <div style="min-width:0;">
+                                <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+                                    <span style="font-size:0.88rem; color:#d97706; font-weight:600; white-space:nowrap;"><i class="fas fa-users"></i> 同席可</span>
+                                    ${slotTagBadgeHtml}
+                                </div>
+                                <div style="font-size:0.74rem; color:#744210; margin-top:2px;">先約: ${escapeHtml(names)}</div>
+                                ${otherGradeSubLineHtml}
                             </div>
-                            <span style="font-size:0.75rem; color:#744210;">先約: ${escapeHtml(names)}</span>
+                            <button class="select-slot-btn" style="background:#d97706; font-size:0.8rem;">予約(同席)</button>
                         </div>
                     `;
                     groupDiv.addEventListener('click', () => {
@@ -551,11 +789,24 @@
         const currentUserAccount = App.state.currentUserAccount;
         const isAdminMode = App.state.isAdminMode;
 
+        const isOwner = currentUserAccount && (
+            (currentUserAccount.uid && r.uid && currentUserAccount.uid === r.uid) ||
+            String(r.studentId) === String(currentUserAccount.studentId)
+        );
+        const isAttendee = currentUserAccount && r.additionalAttendees && Array.isArray(r.additionalAttendees) &&
+            r.additionalAttendees.some(a => String(a.id) === String(currentUserAccount.studentId));
+        const isAdmin = isAdminMode || (currentUserAccount && (currentUserAccount.status === 'faculty' || currentUserAccount.status === 'admin'));
+        const isGuestBooking = !r.uid;
+        const isKnownGuestBrowser = isGuestBooking && App.firebaseDb && r.resId && App.firebaseDb.getGuestResIds().includes(r.resId);
+        // 学籍番号は本人・同席者・管理者・予約した同一ブラウザのみ表示（第三者には非表示）
+        const canSeePrivateFields = !!(isOwner || isAttendee || isAdmin || isKnownGuestBrowser);
+
         let attendeesHtml = '';
         if (r.attendees > 1 && r.additionalAttendees && r.additionalAttendees.length > 0) {
             attendeesHtml += '<div style="margin-top:0.5rem; padding-top:0.5rem; border-top:1px dashed #e2e8f0;">';
             r.additionalAttendees.forEach((a, index) => {
-                attendeesHtml += `<div style="margin-bottom:0.2rem;"><strong>参加者 ${index + 2}:</strong> ${escapeHtml(a.name)} (${escapeHtml(a.id)})</div>`;
+                const attendeeIdHtml = (canSeePrivateFields && a.id) ? ` (${escapeHtml(a.id)})` : '';
+                attendeesHtml += `<div style="margin-bottom:0.2rem;"><strong>参加者 ${index + 2}:</strong> ${escapeHtml(a.name)}${attendeeIdHtml}</div>`;
             });
             attendeesHtml += '</div>';
         }
@@ -567,7 +818,7 @@
         reservationDetailsBody.innerHTML = `
             <div style="margin-bottom:0.5rem;"><strong>日時:</strong> ${escapeHtml(dateDisplay)} ${escapeHtml(r.timeSlot)}</div>
             <div style="margin-bottom:0.5rem;"><strong>氏名:</strong> ${escapeHtml(r.name)}</div>
-            <div style="margin-bottom:0.5rem;"><strong>学籍番号:</strong> ${escapeHtml(r.studentId)}</div>
+            ${canSeePrivateFields ? `<div style="margin-bottom:0.5rem;"><strong>学籍番号:</strong> ${escapeHtml(r.studentId)}</div>` : ''}
             <div style="margin-bottom:0.5rem;"><strong>開催形式:</strong> ${escapeHtml(translateFormat(r.format, true))}</div>
             <div style="margin-bottom:0.5rem;"><strong>面談内容:</strong> ${escapeHtml(translateType(r.type))}</div>
             <div style="margin-bottom:0.5rem;"><strong>公開設定:</strong> ${escapeHtml(translatePrivacy(r.privacyType))}</div>
@@ -577,16 +828,6 @@
                 <div style="white-space:pre-wrap;">${escapeHtml(r.remarks) || 'なし'}</div>
             </div>
         `;
-
-        const isOwner = currentUserAccount && (
-            (currentUserAccount.uid && r.uid && currentUserAccount.uid === r.uid) ||
-            String(r.studentId) === String(currentUserAccount.studentId)
-        );
-        const isAttendee = currentUserAccount && r.additionalAttendees && Array.isArray(r.additionalAttendees) &&
-            r.additionalAttendees.some(a => String(a.id) === String(currentUserAccount.studentId));
-        const isAdmin = isAdminMode || (currentUserAccount && (currentUserAccount.status === 'faculty' || currentUserAccount.status === 'admin'));
-        const isGuestBooking = !r.uid;
-        const isKnownGuestBrowser = isGuestBooking && App.firebaseDb && r.resId && App.firebaseDb.getGuestResIds().includes(r.resId);
 
         if ((isOwner || isAdmin) && r.email) {
             reservationDetailsBody.innerHTML += `<div style="margin-top:0.5rem; color:#718096; font-size:0.9rem;"><strong>連絡先:</strong> ${escapeHtml(r.email)}</div>`;
@@ -709,16 +950,15 @@
             `;
             reservationDetailsBody.appendChild(guestUnlockWrap);
             guestUnlockWrap.querySelector('#guestUnlockEditBtn').addEventListener('click', () => {
-                const input = prompt('ご本人確認のため、予約時に入力した「学籍番号（またはID）」または「氏名」を入力してください:');
+                const input = prompt('ご本人確認のため、予約時に入力した「学籍番号（またはID）」を入力してください:');
                 if (!input) return;
                 const clean = input.trim().toLowerCase();
                 const matchId = String(r.studentId || '').trim().toLowerCase();
-                const matchName = String(r.name || '').trim().toLowerCase();
-                if (clean === matchId || clean === matchName) {
+                if (matchId && clean === matchId) {
                     guestUnlockWrap.remove();
                     appendEditCancelButtons();
                 } else {
-                    alert('入力内容が一致しませんでした。');
+                    alert('学籍番号（またはID）が一致しませんでした。');
                 }
             });
         }
@@ -800,7 +1040,7 @@
                     <div style="text-align:right; margin-top:auto;">
                         <button class="open-detail-student-trigger" data-res="${safeData}" data-date="${escapeHtml(r.date)}"
                             style="background:white; border:1px solid #cbd5e0; color:#4a5568; border-radius:4px; padding:6px 14px; cursor:pointer; font-size:0.85rem; box-shadow:0 1px 2px rgba(0,0,0,0.05);">
-                            <i class="fas fa-edit"></i> 詳細・メモ編集
+                            <i class="fas fa-edit"></i> 詳細・修正/取消・メモ
                         </button>
                     </div>
                 </div>
@@ -878,7 +1118,7 @@
         const myPageBtn = document.getElementById('myPageBtn');
         const myPageSettingsBtn = document.getElementById('myPageSettingsBtn');
 
-        // 公開設定ラジオ変更時に連続可能枠を再計算
+        // 公開設定・所要時間・形式変更時に連続可能枠やタグ警告を再計算
         document.getElementsByName('privacyType').forEach(radio => {
             radio.addEventListener('change', () => {
                 const isEdit = document.getElementById('editMode')?.value === 'true';
@@ -886,9 +1126,14 @@
                     const dStr = modalDateTitle?.dataset.date;
                     const sSlot = document.getElementById('timeSlot')?.value;
                     if (dStr && sSlot) updateDurationOptions(dStr, sSlot);
+                    updateBookingTagWarning();
                 }
             });
         });
+        const durationSel = document.getElementById('duration');
+        if (durationSel) durationSel.addEventListener('change', updateBookingTagWarning);
+        const formatSel = document.getElementById('format');
+        if (formatSel) formatSel.addEventListener('change', updateBookingTagWarning);
 
         if (backToScheduleBtn) {
             backToScheduleBtn.addEventListener('click', () => {
@@ -1050,6 +1295,15 @@
                                 return;
                             }
                         }
+                    }
+                }
+
+                // タグ設定との不一致がある場合は警告確認を表示（OKならそのまま予約可能）
+                const { warnings: tagWarnings } = collectTagWarningsForSlots(datesStr, neededSlots, formData.format);
+                if (tagWarnings.length > 0) {
+                    const confirmMsg = `【確認】タグの設定と異なる内容で予約しようとしています\n\n${tagWarnings.map(w => `・${w}`).join('\n')}\n\nこのまま予約を確定してもよろしいですか？`;
+                    if (!confirm(confirmMsg)) {
+                        return;
                     }
                 }
 

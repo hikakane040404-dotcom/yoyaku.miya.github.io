@@ -26,6 +26,8 @@
 
     const autoFillPersonalInfo = () => {
         const user = App.state.currentUserAccount;
+        const guestHint = document.getElementById('guestStudentIdHint');
+        if (guestHint) guestHint.style.display = user ? 'none' : 'block';
         if (!user) return;
         const nameInput = document.getElementById('name');
         const studentIdInput = document.getElementById('studentId');
@@ -61,11 +63,15 @@
         const adminToggleBtn = document.getElementById('adminToggleBtn');
         const allReservationsBtn = document.getElementById('allReservationsBtn');
         const batchRegistrationBtn = document.getElementById('batchRegistrationBtn');
+        const createEventToolbarBtn = document.getElementById('createEventToolbarBtn');
         const ownerManagementBtn = document.getElementById('ownerManagementBtn');
         const userManagementBtn = document.getElementById('userManagementBtn');
         const adminMenuBtn = document.getElementById('adminMenuBtn');
         const adminQuickActions = document.getElementById('adminQuickActions');
         const menuForcePushBtn = document.getElementById('menuForcePushBtn');
+        const helpAdminGuideLinks = document.getElementById('helpAdminGuideLinks');
+        const updateNoticeTabs = document.getElementById('updateNoticeTabs');
+        const updateNoticeAdminGuideLink = document.getElementById('updateNoticeAdminGuideLink');
 
         if (App.state.isAdminMode) {
             if (adminToggleBtn) {
@@ -74,10 +80,14 @@
             }
             if (allReservationsBtn) allReservationsBtn.style.display = 'inline-block';
             if (batchRegistrationBtn) batchRegistrationBtn.style.display = 'inline-block';
+            if (createEventToolbarBtn) createEventToolbarBtn.style.display = 'inline-block';
             if (ownerManagementBtn) ownerManagementBtn.style.display = 'none';
             if (userManagementBtn) userManagementBtn.style.display = 'none';
             if (adminMenuBtn) adminMenuBtn.style.display = 'inline-block';
             if (adminQuickActions) adminQuickActions.style.display = 'block';
+            if (helpAdminGuideLinks) helpAdminGuideLinks.style.display = 'inline-flex';
+            if (updateNoticeTabs) updateNoticeTabs.style.display = 'flex';
+            if (updateNoticeAdminGuideLink) updateNoticeAdminGuideLink.style.display = 'inline-flex';
             if (menuForcePushBtn) menuForcePushBtn.style.display = App.isFirestoreBackend() ? 'none' : '';
             document.body.classList.add('admin-mode');
         } else {
@@ -87,8 +97,13 @@
             }
             if (allReservationsBtn) allReservationsBtn.style.display = 'none';
             if (batchRegistrationBtn) batchRegistrationBtn.style.display = 'none';
+            if (createEventToolbarBtn) createEventToolbarBtn.style.display = 'none';
             if (adminMenuBtn) adminMenuBtn.style.display = 'none';
             if (adminQuickActions) adminQuickActions.style.display = 'none';
+            if (helpAdminGuideLinks) helpAdminGuideLinks.style.display = 'none';
+            if (updateNoticeTabs) updateNoticeTabs.style.display = 'none';
+            if (updateNoticeAdminGuideLink) updateNoticeAdminGuideLink.style.display = 'none';
+            if (App.help && App.help.switchUpdateNoticeTab) App.help.switchUpdateNoticeTab('student');
             document.body.classList.remove('admin-mode');
         }
     };
@@ -477,6 +492,7 @@
                             App.store.setCurrentUser(result.user);
                         }
                         if (result.updatedUsers) App.store.setUsers(result.updatedUsers);
+                        if (App.calendar) App.calendar.renderCalendar(App.state.currentDate);
                         if (userSettingsModal) userSettingsModal.classList.remove('show');
                         showToast('設定を保存しました');
                     } else {
