@@ -12,6 +12,8 @@
     // メモリ内キャッシュ（1予約＝1ドキュメントを保持）
     let bookingDocsMap = {};   // resId -> bookingDoc
     let facultyNotesMap = {};  // resId -> noteFaculty (管理者のみ購読・保持)
+    let hasLoadedReservationsSnapshot = false;
+    let refreshRafId = null;
 
     const waitForSdk = () => {
         if (global.FirebaseSDK) return Promise.resolve(global.FirebaseSDK);
@@ -61,6 +63,11 @@
 
     // bookingDocsMap + facultyNotesMap を既存UI互換の reservations[dateStr] 形式へ展開
     const rebuildReservationsCache = () => {
+        // 初回の Firestore reservations 受信前に空の bookingDocsMap でローカルキャッシュを上書き消去しない
+        if (!hasLoadedReservationsSnapshot) {
+            scheduleRefreshVisibleViews();
+            return;
+        }
         const isAdmin = App.state.isAdminMode;
         const users = App.store.getUsers();
         const userEmailByUid = {};
@@ -117,7 +124,16 @@
         });
 
         App.store.setReservations(expanded);
-        refreshVisibleViews();
+        scheduleRefreshVisibleViews();
+    };
+
+    const scheduleRefreshVisibleViews = () => {
+        if (refreshRafId !== null) return;
+        const raf = global.requestAnimationFrame || ((fn) => setTimeout(fn, 16));
+        refreshRafId = raf(() => {
+            refreshRafId = null;
+            refreshVisibleViews();
+        });
     };
 
     const refreshVisibleViews = () => {
@@ -177,6 +193,7 @@
                     nextMap[docSnap.id] = { resId: docSnap.id, ...docSnap.data() };
                 });
                 bookingDocsMap = nextMap;
+                hasLoadedReservationsSnapshot = true;
                 rebuildReservationsCache();
                 markOnline();
             }, markError)
@@ -193,7 +210,7 @@
                     }
                 });
                 App.store.setOpenSlots(openMap);
-                refreshVisibleViews();
+                scheduleRefreshVisibleViews();
                 markOnline();
             }, markError)
         );
@@ -206,11 +223,7 @@
                     cfgMap[docSnap.id] = docSnap.data();
                 });
                 App.store.setDateConfig(cfgMap);
-                if (App.calendar) App.calendar.renderCalendar(App.state.currentDate);
-                if (App.events) {
-                    App.events.renderSidebarEvents();
-                    App.events.refreshOpenEventDetailModal();
-                }
+                scheduleRefreshVisibleViews();
                 markOnline();
             }, markError)
         );
@@ -243,7 +256,7 @@
                     return da.localeCompare(db);
                 });
                 App.store.setEvents(list);
-                refreshVisibleViews();
+                scheduleRefreshVisibleViews();
                 markOnline();
             }, (err) => console.warn('events listener skipped (rules update needed):', err.message))
         );
@@ -256,7 +269,7 @@
                     list.push({ regId: docSnap.id, ...docSnap.data() });
                 });
                 App.store.setEventRegistrations(list);
-                refreshVisibleViews();
+                scheduleRefreshVisibleViews();
                 markOnline();
             }, (err) => console.warn('eventRegistrations listener skipped (rules update needed):', err.message))
         );
@@ -265,6 +278,7 @@
     const stopPublicListeners = () => {
         publicUnsubs.forEach(fn => { try { fn(); } catch (e) { } });
         publicUnsubs = [];
+        hasLoadedReservationsSnapshot = false;
     };
 
     // 管理者専用コレクションのリアルタイム購読（facultyNotes, users）
