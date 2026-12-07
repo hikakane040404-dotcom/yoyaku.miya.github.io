@@ -276,7 +276,7 @@
         const daysReservations = reservations[dateStr] || [];
         const daysOpen = openSlotsMap[dateStr] || [];
         const dayEvents = App.store.getEventsForDate(dateStr);
-        const blockingEvents = dayEvents.filter(ev => ev.blockSlots !== false);
+        const blockingEvents = dayEvents.filter(ev => App.store.isBlockingEvent(ev));
         const effectiveTags = App.store.getEffectiveTagsForDate(dateStr);
         const slotTags = App.store.getSlotTags(dateStr);
         let hasAnySlots = false;
@@ -311,12 +311,16 @@
                     ? (ev.capacity > 0 ? `参加 ${regs.length}/${ev.capacity}名` : `参加 ${regs.length}名`)
                     : '案内のみ';
 
+                const evTimeLabel = ev.displayUntil
+                    ? `〜${String(ev.displayUntil).replace(/^\d{4}-0?/, '').replace(/-0?/, '/')}まで掲示`
+                    : `${ev.startTime}〜${ev.endTime}`;
+
                 const card = document.createElement('div');
                 card.style.cssText = `padding:10px 14px; background:${pal.bg}; border:1px solid ${pal.border}; border-left:5px solid ${pal.solid}; border-radius:10px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;`;
                 card.innerHTML = `
                     <div style="flex:1; min-width:180px;">
                         <div style="font-size:0.75rem; font-weight:700; color:${pal.text}; margin-bottom:2px;">
-                            <i class="fas ${cat.icon}"></i> ${escapeHtml(ev.badgeText || cat.name)}（${escapeHtml(ev.startTime)}〜${escapeHtml(ev.endTime)}）
+                            <i class="fas ${cat.icon}"></i> ${escapeHtml(ev.badgeText || cat.name)}（${escapeHtml(evTimeLabel)}）
                         </div>
                         <div style="font-weight:700; color:#1a202c; font-size:0.95rem;">${escapeHtml(ev.title)}</div>
                         ${ev.targetAudience ? `<div style="font-size:0.78rem; color:#4a5568; margin-top:2px;">対象: ${escapeHtml(ev.targetAudience)}</div>` : ''}

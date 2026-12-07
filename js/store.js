@@ -117,8 +117,10 @@
                 .sort((a, b) => String(a.startTime || '').localeCompare(String(b.startTime || '')));
         },
 
+        isBlockingEvent: (ev) => !!(ev && ev.blockSlots !== false && !ev.displayUntil),
+
         getBlockingEventsForDate: (dateStr) => {
-            return App.store.getEventsForDate(dateStr).filter(ev => ev.blockSlots !== false);
+            return App.store.getEventsForDate(dateStr).filter(ev => App.store.isBlockingEvent(ev));
         },
 
         getEventRegistrations: () => safeParse('miyamoto_event_registrations', []),

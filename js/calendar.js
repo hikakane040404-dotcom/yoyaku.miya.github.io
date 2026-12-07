@@ -274,8 +274,8 @@
         const tooltip = document.createElement('div');
         tooltip.className = 'cell-tooltip';
 
-        const blockingEvents = (dayEvents || []).filter(ev => ev.blockSlots !== false);
-        const nonBlockingEvents = (dayEvents || []).filter(ev => ev.blockSlots === false);
+        const blockingEvents = (dayEvents || []).filter(ev => App.store.isBlockingEvent(ev));
+        const nonBlockingEvents = (dayEvents || []).filter(ev => !App.store.isBlockingEvent(ev));
 
         // 受付停止（グレー枠）を除外し、時限内かつ連続する同状態の枠を時間帯レンジでまとめる
         const rows = [];
@@ -506,7 +506,7 @@
             const daysReservations = reservations[dateStr] || [];
             const daysOpen = openSlotsMap[dateStr] || [];
             const dayEvents = App.store.getEventsForDate(dateStr);
-            const blockingEvents = dayEvents.filter(ev => ev.blockSlots !== false);
+            const blockingEvents = dayEvents.filter(ev => App.store.isBlockingEvent(ev));
             const slotTags = App.store.getSlotTags(dateStr);
             const effectiveTags = App.store.getEffectiveTagsForDate(dateStr);
             const uniqueResList = getUniqueBookings(daysReservations);
@@ -551,7 +551,9 @@
                 btn.className = 'cal-event-pill';
                 btn.style.background = palette.solid;
                 btn.style.color = '#ffffff';
-                btn.title = `イベント詳細を開く: ${primaryEv.startTime}〜${primaryEv.endTime} ${primaryEv.title}`;
+                btn.title = primaryEv.displayUntil
+                    ? `お知らせ詳細を開く: ${primaryEv.title}`
+                    : `イベント詳細を開く: ${primaryEv.startTime}〜${primaryEv.endTime} ${primaryEv.title}`;
                 btn.innerHTML = `<span class="cal-event-pill-main"><i class="fas ${cat.icon}"></i> <span class="cal-event-pill-text">${App.utils.escapeHtml(primaryEv.title || primaryEv.badgeText || cat.shortLabel)}</span></span><span class="cal-event-pill-arrow">&rsaquo;</span>`;
                 btn.addEventListener('click', (e) => {
                     e.stopPropagation();
@@ -676,7 +678,7 @@
                     const earliestTime = String(uniqueResList[0].timeSlot).split(' - ')[0];
                     const countBadge = document.createElement('div');
                     countBadge.className = 'booking-count-badge';
-                    countBadge.textContent = `${earliestTime} (${uniqueResList.length}件)`;
+                    countBadge.innerHTML = `<span class="cal-booking-time-prefix">${App.utils.escapeHtml(earliestTime)} </span><span class="cal-booking-count-desktop">(${uniqueResList.length}件)</span><span class="cal-booking-count-mobile">予約${uniqueResList.length}件</span>`;
                     bookingZone.appendChild(countBadge);
                 }
 

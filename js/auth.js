@@ -575,6 +575,21 @@
 
                 const owners = App.store.getOwners();
                 const hasOwnerList = owners.length > 0;
+                const getAdminDisplayPriority = (owner) => {
+                    const norm = (v) => String(v || '').replace(/[\s\u3000]+/g, '').toLowerCase();
+                    const name = norm(owner && owner.name);
+                    const email = norm(owner && owner.email);
+                    const emailLocal = email.split('@')[0] || '';
+                    if (
+                        name.includes('junkom') || emailLocal.includes('junkom') || email.includes('junkom') ||
+                        name.includes('juncom') || emailLocal.includes('juncom') || email.includes('juncom')
+                    ) return 0;
+                    if (name.includes('長濱洸') || name.includes('長浜洸') || name.includes('長濱')) return 1;
+                    return 2;
+                };
+                const sortedOwners = owners
+                    .map((owner, origIdx) => ({ owner, origIdx }))
+                    .sort((a, b) => (getAdminDisplayPriority(a.owner) - getAdminDisplayPriority(b.owner)) || (a.origIdx - b.origIdx));
 
                 if (isFs) {
                     if (adminResetLinkWrap) adminResetLinkWrap.style.display = 'block';
@@ -585,7 +600,7 @@
                         if (adminEmailInput) adminEmailInput.required = false;
 
                         adminUserSelect.innerHTML = '';
-                        owners.forEach(owner => {
+                        sortedOwners.forEach(({ owner }) => {
                             if (!owner.email) return;
                             const opt = document.createElement('option');
                             opt.value = owner.email;
@@ -612,9 +627,9 @@
                             opt.textContent = 'システム管理者 (初期設定)';
                             adminUserSelect.appendChild(opt);
                         } else {
-                            owners.forEach((owner, idx) => {
+                            sortedOwners.forEach(({ owner, origIdx }) => {
                                 const opt = document.createElement('option');
-                                opt.value = idx;
+                                opt.value = origIdx;
                                 opt.textContent = `${owner.name} (${translateStatus(owner.status)})`;
                                 adminUserSelect.appendChild(opt);
                             });

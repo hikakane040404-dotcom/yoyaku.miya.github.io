@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>資料ビューア - 宮本研究室 面談予約システム</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            font-family: 'Inter', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: #0f172a;
+            color: #f8fafc;
+        }
+
+        .viewer-shell {
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            height: 100%;
+        }
+
+        .viewer-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            min-height: 48px;
+            padding: 8px 12px;
+            padding-top: max(8px, env(safe-area-inset-top));
+            background: #1a365d;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+            flex-shrink: 0;
+        }
+
+        .viewer-title-wrap {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+            flex: 1;
+        }
+
+        .viewer-title-icon {
+            font-size: 1rem;
+            color: #93c5fd;
+            flex-shrink: 0;
+        }
+
+        .viewer-title {
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: #ffffff;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .viewer-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
+        .viewer-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 6px 11px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            background: rgba(255, 255, 255, 0.12);
+            color: #ffffff;
+            font-size: 0.78rem;
+            font-weight: 600;
+            text-decoration: none;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background 0.15s ease;
+        }
+
+        .viewer-btn:hover {
+            background: rgba(255, 255, 255, 0.24);
+        }
+
+        .viewer-btn.close-btn {
+            background: rgba(255, 255, 255, 0.06);
+        }
+
+        .viewer-stage {
+            position: relative;
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+            background: #1e293b;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .viewer-loading {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            color: #cbd5e1;
+            font-size: 0.88rem;
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        .viewer-loading.hidden {
+            display: none;
+        }
+
+        .viewer-iframe {
+            width: 100%;
+            height: 100%;
+            border: none;
+            background: #ffffff;
+            position: relative;
+            z-index: 3;
+        }
+
+        .viewer-image-scroll {
+            width: 100%;
+            height: 100%;
+            overflow: auto;
+            -webkit-overflow-scrolling: touch;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 12px;
+            position: relative;
+            z-index: 3;
+        }
+
+        .viewer-image {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+            border-radius: 6px;
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+            background: #ffffff;
+        }
+
+        .viewer-error {
+            max-width: 420px;
+            margin: 16px;
+            padding: 20px;
+            background: #ffffff;
+            color: #1e293b;
+            border-radius: 12px;
+            text-align: center;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+        }
+
+        .viewer-error h2 {
+            font-size: 1rem;
+            margin-bottom: 8px;
+            color: #1a365d;
+        }
+
+        .viewer-error p {
+            font-size: 0.85rem;
+            color: #475569;
+            line-height: 1.6;
+        }
+
+        @media (max-width: 480px) {
+            .viewer-header {
+                padding: 7px 10px;
+                padding-top: max(7px, env(safe-area-inset-top));
+            }
+
+            .viewer-title {
+                font-size: 0.82rem;
+            }
+
+            .viewer-btn {
+                padding: 5px 9px;
+                font-size: 0.74rem;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="viewer-shell">
+        <header class="viewer-header">
+            <div class="viewer-title-wrap">
+                <i id="viewerIcon" class="fas fa-file-pdf viewer-title-icon"></i>
+                <span id="viewerTitle" class="viewer-title">資料を読み込んでいます...</span>
+            </div>
+            <div class="viewer-actions">
+                <a id="downloadLink" class="viewer-btn" href="#" rel="noopener noreferrer" style="display:none;">
+                    <i class="fas fa-download"></i><span>保存</span>
+                </a>
+                <button type="button" id="closeViewerBtn" class="viewer-btn close-btn">
+                    <i class="fas fa-times"></i><span>閉じる</span>
+                </button>
+            </div>
+        </header>
+
+        <main id="viewerStage" class="viewer-stage">
+            <div id="viewerLoading" class="viewer-loading">
+                <i class="fas fa-spinner fa-spin" style="font-size: 1.5rem;"></i>
+                <span>資料を読み込んでいます...</span>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        (function () {
+            const params = new URLSearchParams(window.location.search);
+            const fileId = (params.get('id') || '').trim();
+            const fileType = (params.get('type') || 'pdf').trim().toLowerCase();
+            const rawTitle = (params.get('title') || '').trim();
+
+            const titleEl = document.getElementById('viewerTitle');
+            const iconEl = document.getElementById('viewerIcon');
+            const downloadLink = document.getElementById('downloadLink');
+            const closeBtn = document.getElementById('closeViewerBtn');
+            const stage = document.getElementById('viewerStage');
+            const loading = document.getElementById('viewerLoading');
+
+            const isValidId = /^[a-zA-Z0-9_-]{10,120}$/.test(fileId);
+            const displayTitle = rawTitle || (fileType === 'image' ? 'チラシ画像' : '添付資料 (PDF)');
+
+            document.title = `${displayTitle} - 資料ビューア`;
+            titleEl.textContent = displayTitle;
+            if (fileType === 'image') {
+                iconEl.className = 'fas fa-file-image viewer-title-icon';
+            }
+
+            closeBtn.addEventListener('click', () => {
+                window.close();
+                setTimeout(() => {
+                    if (window.history.length > 1) {
+                        window.history.back();
+                    } else {
+                        window.location.href = 'index.html';
+                    }
+                }, 150);
+            });
+
+            if (!isValidId) {
+                loading.classList.add('hidden');
+                stage.innerHTML = `
+                    <div class="viewer-error">
+                        <h2>資料を表示できませんでした</h2>
+                        <p>ファイルIDが指定されていないか、URLが正しくありません。予約ページに戻って再度お試しください。</p>
+                    </div>
+                `;
+                return;
+            }
+
+            const previewUrl = `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`;
+            const downloadUrl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`;
+            const imageUrl = `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w2000`;
+
+            downloadLink.href = downloadUrl;
+            downloadLink.style.display = 'inline-flex';
+
+            const mountIframe = () => {
+                const iframe = document.createElement('iframe');
+                iframe.className = 'viewer-iframe';
+                iframe.src = previewUrl;
+                iframe.title = displayTitle;
+                iframe.setAttribute('allow', 'autoplay');
+                iframe.addEventListener('load', () => {
+                    loading.classList.add('hidden');
+                });
+                stage.appendChild(iframe);
+            };
+
+            if (fileType === 'image') {
+                const wrap = document.createElement('div');
+                wrap.className = 'viewer-image-scroll';
+                const img = document.createElement('img');
+                img.className = 'viewer-image';
+                img.src = imageUrl;
+                img.alt = displayTitle;
+                img.addEventListener('load', () => {
+                    loading.classList.add('hidden');
+                });
+                img.addEventListener('error', () => {
+                    wrap.remove();
+                    mountIframe();
+                });
+                wrap.appendChild(img);
+                stage.appendChild(wrap);
+            } else {
+                mountIframe();
+            }
+        })();
+    </script>
+</body>
+
+</html>

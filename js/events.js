@@ -276,8 +276,14 @@
         const driveId = extractGoogleDriveFileId(url);
 
         if (driveId) {
+            const viewerParams = new URLSearchParams({
+                id: driveId,
+                type: isImage ? 'image' : 'pdf',
+                title: String(fileName || (isImage ? 'チラシ画像' : '添付資料 (PDF)')).slice(0, 80)
+            });
             return {
-                openUrl: `https://drive.google.com/file/d/${driveId}/view`,
+                openUrl: `viewer.html?${viewerParams.toString()}`,
+                directDriveUrl: `https://drive.google.com/file/d/${driveId}/view`,
                 previewUrl: `https://drive.google.com/file/d/${driveId}/preview`,
                 imageUrl: isImage ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w1200` : null,
                 isImage,
@@ -598,7 +604,7 @@
                     ${noticePeriodHtml || `<div><strong><i class="far fa-calendar-alt" style="width:16px; color:${palette.solid};"></i>日時:</strong> ${escapeHtml(dateDisplay)} ${escapeHtml(ev.startTime)} 〜 ${escapeHtml(ev.endTime)}</div>`}
                     ${ev.location ? `<div><strong><i class="fas fa-map-marker-alt" style="width:16px; color:${palette.solid};"></i>場所・URL:</strong> ${linkifyEscaped(ev.location)}</div>` : ''}
                     ${ev.targetAudience ? `<div><strong><i class="fas fa-user-friends" style="width:16px; color:${palette.solid};"></i>対象:</strong> ${escapeHtml(ev.targetAudience)}</div>` : ''}
-                    ${ev.blockSlots !== false ? `<div style="font-size:0.76rem; color:${palette.text}; margin-top:1px;"><i class="fas fa-info-circle"></i> この時間帯は通常面談予約を停止しています</div>` : ''}
+                    ${(ev.blockSlots !== false && !ev.displayUntil) ? `<div style="font-size:0.76rem; color:${palette.text}; margin-top:1px;"><i class="fas fa-info-circle"></i> この時間帯は通常面談予約を停止しています</div>` : ''}
                 </div>
             </div>
 
@@ -1301,13 +1307,14 @@
                 }
 
                 const dateStr = document.getElementById('eventDate').value;
+                const displayUntil = (document.getElementById('eventDisplayUntil')?.value || '').trim();
                 const slots = computeEventSlots(startIdx, endIdx);
                 const startTime = App.TIME_SLOTS[startIdx];
                 const endTime = getSlotEndTime(App.TIME_SLOTS[endIdx]);
                 const blockSlots = document.getElementById('eventBlockSlots').checked;
 
-                // 既存の通常予約と重なる場合は事前に確認
-                if (blockSlots) {
+                // 既存の通常予約と重なる場合は事前に確認（掲示期間設定のお知らせは枠を停止しないため除外）
+                if (blockSlots && !displayUntil) {
                     const dayRes = App.store.getReservations()[dateStr] || [];
                     const overlapRes = dayRes.filter(r => slots.includes(String(r.timeSlot).split(' - ')[0].trim()));
                     if (overlapRes.length > 0) {
